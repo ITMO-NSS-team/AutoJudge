@@ -14,6 +14,8 @@ Python строит допустимые варианты ответа из тр
 
 ## Результаты по бенчмаркам
 
+[Агрегатор Jev против Gemini](results/aggregator-ablation-2026-12-01/README.md) — при одинаковых шести Jev-специалистах замена финального Jev-агрегатора на Gemini 2.5 Flash не улучшает точный шаг на Who&When Hand и Algo.
+
 [Who&When на саммари и исходной истории](results/who-and-when-summaries/README.md) — сравнение MetaAgent + Jev и прямого Jev на одних и тех же трассах Hand.
 
 Сравнили адаптивный граф и прямой Jev на одних и тех же **1 198 трассах из пяти бенчмарков**. У прямого Jev те же цели оценки, а список выводов специалистов пуст. В обоих режимах использовали `typesafe/jev-1.14-20261014`. Для генерации плана по каждой трассе использовали Gemini 2.5 Flash через OmniRoute.
@@ -62,6 +64,22 @@ uv run --group benchmarks python examples/jev/run_experiment.py \
 ```
 
 Для полного прогона убери `--limit 2` и укажи новый каталог результатов. Флаг `--validate-only` позволяет проверить данные и спецификацию без вызовов моделей. Раннер сохраняет настройки в `manifest.json`, результаты по каждой трассе и режиму в `results.jsonl`, сводку в `summary.json`. Чтобы продолжить прерванный прогон, повтори команду с `--resume`.
+
+### Агрегатор Jev против Gemini
+
+Режимы `fixed_chat` и `adaptive_chat` сохраняют тех же Jev-специалистов, но финальный выбор делает chat-модель из `--aggregator-model` (по умолчанию Gemini 2.5 Flash). Чтобы изолировать только модель агрегатора, сравни `fixed` и `fixed_chat` на одном `--fixed-plan`:
+
+```bash
+uv run --group benchmarks python examples/jev/run_experiment.py \
+  --cases /path/to/cases.jsonl --references /path/to/references.jsonl \
+  --spec examples/jev/specs/who_and_when.json \
+  --primary-metric step_accuracy --modes fixed fixed_chat \
+  --fixed-plan examples/jev/plans/who_and_when_6.json --specialist-count 6 \
+  --aggregator-model google/gemini-2.5-flash \
+  --output-dir /tmp/jev-who-aggregator
+```
+
+Стоимость и время агрегатора пишутся в отдельную стадию `aggregator`. Агрегатор получает статус, `selected_ids`, top-5 вероятностей кандидатов и вероятность «none» каждого специалиста. Итоги сравнения агрегаторов — в [results/aggregator-ablation-2026-12-01](results/aggregator-ablation-2026-12-01/README.md): замена Jev-агрегатора на Gemini при тех же шести Jev-специалистах точный шаг не улучшает.
 
 | Бенчмарк | Подготовка входа | Спецификация |
 | --- | --- | --- |

@@ -23,6 +23,7 @@ from time import perf_counter
 from typing import Any, Iterator
 from urllib.parse import urlsplit
 
+from autojudge.jev.aggregator import AGGREGATOR_PROMPT_VERSION, ChatAggregator
 from autojudge.jev.client import JEV_MODEL, JevClient
 from autojudge.jev.contracts import (
     EvaluationCase,
@@ -48,7 +49,18 @@ from autojudge.model_connection import (
     omniroute_base_url,
 )
 
-MODES = ("direct", "fixed", "adaptive", "reviewed", "evidence")
+MODES = (
+    "direct",
+    "fixed",
+    "adaptive",
+    "reviewed",
+    "evidence",
+    "fixed_chat",
+    "adaptive_chat",
+)
+PLAN_MODES = {"fixed", "fixed_chat"}
+ADAPTIVE_MODES = {"adaptive", "adaptive_chat"}
+CHAT_AGGREGATOR_MODES = {"fixed_chat", "adaptive_chat"}
 MODE_ORDER_POLICY = "cyclic_by_case_v1"
 SOURCE_FILES = (
     "pyproject.toml",
@@ -57,6 +69,7 @@ SOURCE_FILES = (
     "examples/jev/convert_who_and_when.py",
     "examples/jev/convert_aegis.py",
     "examples/jev/convert_webarena.py",
+    "src/autojudge/jev/aggregator.py",
     "src/autojudge/jev/client.py",
     "src/autojudge/jev/contracts.py",
     "src/autojudge/jev/engine.py",
@@ -119,7 +132,18 @@ def _resolved_runtime(args: argparse.Namespace, modes: list[str]) -> dict[str, A
                 "timeout": _default_parameter(JudgePlanGenerator, "timeout"),
                 "retries": _default_parameter(JudgePlanGenerator, "retries"),
             }
-            if "adaptive" in modes
+            if ADAPTIVE_MODES.intersection(modes)
+            else None
+        ),
+        "aggregator": (
+            {
+                "model": args.aggregator_model,
+                "temperature": args.aggregator_temperature,
+                "max_tokens": _default_parameter(ChatAggregator, "max_tokens"),
+                "timeout": _default_parameter(ChatAggregator, "timeout"),
+                "retries": _default_parameter(ChatAggregator, "retries"),
+            }
+            if CHAT_AGGREGATOR_MODES.intersection(modes)
             else None
         ),
     }
@@ -355,10 +379,10 @@ def _preflight(
         target.source == "events" and target.cardinality == "one" for target in spec.targets
     ):
         raise ValueError("Evidence mode needs a single-choice event target")
-    if "fixed" in modes and args.fixed_plan is None:
-        raise ValueError("Fixed mode requires --fixed-plan")
-    if args.fixed_plan is not None and "fixed" not in modes:
-        raise ValueError("--fixed-plan requires fixed mode")
+    if PLAN_MODES.intersection(modes) and args.fixed_plan is None:
+        raise ValueError("Fixed modes require --fixed-plan")
+    if args.fixed_plan is not None and not PLAN_MODES.intersection(modes):
+        raise ValueError("--fixed-plan requires a fixed mode")
 
     fixed_plan = (
         JudgePlan.model_validate_json(args.fixed_plan.read_text(encoding="utf-8"))
@@ -379,9 +403,14 @@ def _preflight(
             raise ValueError(
                 f"Fixed plan must have [{minimum}, {maximum}] specialists"
             )
-    if args.specialist_count is not None and not {"fixed", "adaptive"}.intersection(modes):
-        raise ValueError("--specialist-count requires fixed or adaptive mode")
-    if fixed_plan is not None and "adaptive" in modes and args.specialist_count is None:
+    plan_or_adaptive = PLAN_MODES | ADAPTIVE_MODES
+    if args.specialist_count is not None and not plan_or_adaptive.intersection(modes):
+        raise ValueError("--specialist-count requires a plan or adaptive mode")
+    if (
+        fixed_plan is not None
+        and ADAPTIVE_MODES.intersection(modes)
+        and args.specialist_count is None
+    ):
         # A fixed-vs-adaptive comparison should use the same specialist budget.
         args.specialist_count = len(fixed_plan.specialists)
     if args.specialist_count is not None:
@@ -446,9 +475,8 @@ def _route_manifest(modes: list[str]) -> dict[str, Any]:
         decisions_provider = "openrouter"
         decisions_url = OPENROUTER_DECISIONS_URL
 
-    meta_route: dict[str, Any] | None = None
-    if "adaptive" in modes:
-        meta_route = (
+    def chat_route() -> dict[str, Any]:
+        return (
             {
                 "provider": "OpenAIProvider",
                 "endpoint": _endpoint_fingerprint(omni_base),
@@ -459,14 +487,21 @@ def _route_manifest(modes: list[str]) -> dict[str, Any]:
                 "endpoint": "provider_default",
             }
         )
+
+    meta_route = chat_route() if ADAPTIVE_MODES.intersection(modes) else None
+    aggregator_route = chat_route() if CHAT_AGGREGATOR_MODES.intersection(modes) else None
     return {
         "version": 1,
         "meta_provider_package_version": _pydantic_ai_version() if meta_route else None,
+        "aggregator_provider_package_version": (
+            _pydantic_ai_version() if aggregator_route else None
+        ),
         "decisions": {
             "provider": decisions_provider,
             "endpoint": _endpoint_fingerprint(decisions_url),
         },
         "meta": meta_route,
+        "aggregator": aggregator_route,
     }
 
 
@@ -518,6 +553,7 @@ def _validate_resume_manifest(
         "modes",
         "models",
         "planner_prompt_version",
+        "aggregator_prompt_version",
         "runtime",
         "routes",
         "dependency_versions",
@@ -577,8 +613,10 @@ def _summary_record(
     stages = record["stages"]
     if not isinstance(stages, dict):
         raise ValueError("Invalid result stages")
-    for name in ("planner", "judge", "total"):
+    for name in ("planner", "judge", "aggregator", "total"):
         stage = stages.get(name)
+        if stage is None and name == "aggregator":
+            continue
         if not isinstance(stage, dict):
             raise ValueError(f"Missing {name} stage")
         for key in ("elapsed_seconds", "recorded_cost_usd"):
@@ -791,6 +829,7 @@ async def _run_one(
     mode: str,
     evaluator: JevEvaluator,
     planner: JudgePlanGenerator | None,
+    aggregator: ChatAggregator | None,
     fixed_plan: JudgePlan | None,
     specialist_count: int | None,
 ) -> dict[str, Any]:
@@ -798,11 +837,12 @@ async def _run_one(
     plan: JudgePlan | None = None
     planner_stage = _zero_stage()
     judge_stage = _zero_stage()
+    aggregator_stage = _zero_stage()
     result: dict[str, Any]
 
-    if mode == "fixed":
+    if mode in PLAN_MODES:
         plan = fixed_plan
-    elif mode == "adaptive":
+    elif mode in ADAPTIVE_MODES:
         if planner is None:
             raise RuntimeError("Adaptive mode requires a plan generator")
         planner._usage = None
@@ -819,11 +859,17 @@ async def _run_one(
             if plan is None:
                 result = _error_result(case.case_id, "plan: generator returned no plan")
 
-    if mode != "adaptive" or plan is not None:
+    if mode not in ADAPTIVE_MODES or plan is not None:
         judging_started = perf_counter()
         try:
             if mode in ("reviewed", "evidence"):
                 result = await evaluator.evaluate(case, spec, review=mode)
+            elif mode in CHAT_AGGREGATOR_MODES:
+                if aggregator is None:
+                    raise RuntimeError("Chat aggregator mode requires an aggregator")
+                result = await evaluator.evaluate(
+                    case, spec, plan, aggregator=aggregator
+                )
             else:
                 result = await evaluator.evaluate(case, spec, plan)
         except Exception as exc:  # The ledger still gets a failed paired attempt.
@@ -832,13 +878,39 @@ async def _run_one(
                 f"evaluate: {type(exc).__name__}: {exc}",
                 elapsed=perf_counter() - judging_started,
             )
+        aggregator_result = result.get("aggregator")
+        aggregator_stage = _zero_stage()
+        if isinstance(aggregator_result, dict):
+            aggregator_stage = {
+                "elapsed_seconds": float(
+                    aggregator_result.get("elapsed_seconds", 0.0)
+                ),
+                "cost_usd": aggregator_result.get("cost_usd"),
+                "recorded_cost_usd": float(
+                    aggregator_result.get("recorded_cost_usd", 0.0)
+                ),
+                "cost_complete": bool(aggregator_result.get("cost_complete", False)),
+                "cost_source": "catalog_estimate",
+                "model": aggregator_result.get("model"),
+                "input_tokens": aggregator_result.get("input_tokens"),
+                "output_tokens": aggregator_result.get("output_tokens"),
+            }
         judge_stage = {
             "elapsed_seconds": float(
-                result.get("elapsed_seconds", perf_counter() - judging_started)
+                result.get(
+                    "jev_elapsed_seconds",
+                    result.get("elapsed_seconds", perf_counter() - judging_started),
+                )
             ),
-            "cost_usd": result.get("cost_usd"),
-            "recorded_cost_usd": float(result.get("recorded_cost_usd", 0.0)),
-            "cost_complete": bool(result.get("cost_complete", False)),
+            "cost_usd": result.get("jev_cost_usd", result.get("cost_usd")),
+            "recorded_cost_usd": float(
+                result.get(
+                    "jev_recorded_cost_usd", result.get("recorded_cost_usd", 0.0)
+                )
+            ),
+            "cost_complete": bool(
+                result.get("jev_cost_complete", result.get("cost_complete", False))
+            ),
             "cost_source": "provider_receipts",
         }
 
@@ -865,10 +937,22 @@ async def _run_one(
         error = f"{error}; {detail}" if error else detail
 
     total_elapsed = perf_counter() - started
-    recorded_cost = planner_stage["recorded_cost_usd"] + judge_stage["recorded_cost_usd"]
-    cost_complete = planner_stage["cost_complete"] and judge_stage["cost_complete"]
+    recorded_cost = (
+        planner_stage["recorded_cost_usd"]
+        + judge_stage["recorded_cost_usd"]
+        + aggregator_stage["recorded_cost_usd"]
+    )
+    cost_complete = (
+        planner_stage["cost_complete"]
+        and judge_stage["cost_complete"]
+        and aggregator_stage["cost_complete"]
+    )
     total_cost = (
-        planner_stage["cost_usd"] + judge_stage["cost_usd"] if cost_complete else None
+        planner_stage["cost_usd"]
+        + judge_stage["cost_usd"]
+        + aggregator_stage["cost_usd"]
+        if cost_complete
+        else None
     )
     return {
         "case_id": case.case_id,
@@ -880,11 +964,13 @@ async def _run_one(
         "answers": result.get("answers", {}),
         "findings": result.get("findings", []),
         "calls": result.get("calls", []),
+        "aggregator": result.get("aggregator"),
         "plan": plan.model_dump(mode="json") if plan is not None else None,
         "scores": scores,
         "stages": {
             "planner": planner_stage,
             "judge": judge_stage,
+            "aggregator": aggregator_stage,
             "total": {
                 "elapsed_seconds": total_elapsed,
                 "cost_usd": total_cost,
@@ -924,9 +1010,23 @@ async def _run_locked(
         "source_sha256": _source_hashes(),
         "models": {
             "jev_requested": args.jev_model,
-            "meta_requested": args.meta_model if "adaptive" in modes else None,
+            "meta_requested": (
+                args.meta_model if ADAPTIVE_MODES.intersection(modes) else None
+            ),
+            "aggregator_requested": (
+                args.aggregator_model
+                if CHAT_AGGREGATOR_MODES.intersection(modes)
+                else None
+            ),
         },
-        "planner_prompt_version": PROMPT_VERSION if "adaptive" in modes else None,
+        "planner_prompt_version": (
+            PROMPT_VERSION if ADAPTIVE_MODES.intersection(modes) else None
+        ),
+        "aggregator_prompt_version": (
+            AGGREGATOR_PROMPT_VERSION
+            if CHAT_AGGREGATOR_MODES.intersection(modes)
+            else None
+        ),
         "runtime": _resolved_runtime(args, modes),
         "routes": _route_manifest(modes),
         "dependency_versions": _dependency_versions(),
@@ -1034,13 +1134,27 @@ async def _run_locked(
     pending = expected_pairs - completed
     if pending:
         decision_connection()  # Check credentials before writing run state.
+        pending_modes = {mode for _, mode in pending}
+        if ADAPTIVE_MODES.intersection(pending_modes) or CHAT_AGGREGATOR_MODES.intersection(
+            pending_modes
+        ):
+            chat_api_key()
         planner = (
             JudgePlanGenerator(model=args.meta_model, temperature=args.meta_temperature)
-            if any(mode == "adaptive" for _, mode in pending)
+            if ADAPTIVE_MODES.intersection(pending_modes)
+            else None
+        )
+        aggregator = (
+            ChatAggregator(
+                model=args.aggregator_model,
+                temperature=args.aggregator_temperature,
+            )
+            if CHAT_AGGREGATOR_MODES.intersection(pending_modes)
             else None
         )
     else:
         planner = None
+        aggregator = None
 
     if args.resume:
         manifest["state"] = "running"
@@ -1077,6 +1191,7 @@ async def _run_locked(
                             mode,
                             evaluator,
                             planner,
+                            aggregator,
                             fixed_plan,
                             args.specialist_count,
                         )
@@ -1126,7 +1241,9 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     if args.output_dir.exists():
         raise FileExistsError(f"Output directory already exists: {args.output_dir}")
     decision_connection()  # Check credentials before creating an output directory.
-    if "adaptive" in prepared[3]:
+    if ADAPTIVE_MODES.intersection(prepared[3]) or CHAT_AGGREGATOR_MODES.intersection(
+        prepared[3]
+    ):
         chat_api_key()
     args.output_dir.mkdir(parents=True, exist_ok=False)
     with _exclusive_run_lock(args.output_dir):
@@ -1151,6 +1268,11 @@ def main() -> None:
         "--meta-model", default=os.getenv("DEFAULT_META_MODEL", "anthropic/claude-sonnet-4")
     )
     parser.add_argument("--meta-temperature", type=float, default=0.0)
+    parser.add_argument(
+        "--aggregator-model",
+        default=os.getenv("DEFAULT_AGGREGATOR_MODEL", "google/gemini-2.5-flash"),
+    )
+    parser.add_argument("--aggregator-temperature", type=float, default=0.0)
     parser.add_argument(
         "--specialist-count",
         type=int,
@@ -1192,6 +1314,8 @@ def main() -> None:
         parser.error("--specialist-count must be positive")
     if not 0.0 <= args.meta_temperature <= 1.0:
         parser.error("--meta-temperature must be between 0 and 1")
+    if not 0.0 <= args.aggregator_temperature <= 1.0:
+        parser.error("--aggregator-temperature must be between 0 and 1")
     if args.validate_only and args.resume:
         parser.error("--validate-only and --resume cannot be combined")
     if not args.validate_only and args.output_dir is None:

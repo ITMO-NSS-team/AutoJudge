@@ -72,6 +72,18 @@ and a spec for its target fields. Jev execution and scoring stay the same.
   specialist per target and at least two in total, with a cap of
   `max(6, target count + 2)`. The runtime constructs candidates and makes the
   final decisions.
+- **`fixed_chat`** and **`adaptive_chat`**: the same fixed or adaptive Jev
+  specialists, but a chat model (`--aggregator-model`, Gemini by default) makes
+  the final choice instead of Jev. Compare `fixed` with `fixed_chat` on the same
+  `--fixed-plan` to isolate the aggregator model from plan generation.
+
+The chat aggregator receives the same evidence, candidates, and specialist
+findings as the Jev final judge. Each finding carries the specialist's status,
+selected IDs, top-5 candidate probabilities, and its no-match probability; the
+aggregation prompt stays bounded on long traces. Its structured answer is
+validated against the trusted candidate IDs; an unknown or cardinality-violating
+ID is a failed target, not a silent coercion. Aggregator cost and latency are
+recorded in a separate `aggregator` stage and in the per-case result.
 
 The included [Who&When fixed plan](../examples/jev/plans/who_and_when_6.json)
 and [WebArena fixed plan](../examples/jev/plans/webarena_6.json) each contain
@@ -101,8 +113,8 @@ the runner cyclically rotates the mode order to distribute order effects. It
 checks case/reference pairing before calling a model and writes one result row
 for every case and mode, including a plan or inference failure. The manifest
 records the mode-order policy, input and implementation file hashes, selected
-IDs, the predeclared primary metric, requested model IDs, planner prompt
-version, resolved Meta/Jev runtime settings, route fingerprints, and installed versions of Pydantic,
+IDs, the predeclared primary metric, requested model IDs, planner and aggregator
+prompt versions, resolved Meta/aggregator/Jev runtime settings, route fingerprints, and installed versions of Pydantic,
 HTTPX, PydanticAI, and genai-prices. Every adaptive plan and each Jev call
 ledger are kept in the result row for diagnosis. The separate `references.jsonl`
 file is used by the runner for preflight and scoring.
@@ -181,6 +193,29 @@ uv run --group benchmarks python examples/jev/run_experiment.py \
   --specialist-count 6 \
   --meta-temperature 0
 ```
+
+To compare the final aggregator model while holding the specialists fixed, run
+both fixed arms on the same plan and cases:
+
+```bash
+uv run --group benchmarks python examples/jev/run_experiment.py \
+  --cases /tmp/jev-who-when-input/cases.jsonl \
+  --references /tmp/jev-who-when-input/references.jsonl \
+  --spec examples/jev/specs/who_and_when.json \
+  --primary-metric step_accuracy \
+  --case-ids-file /tmp/jev-who-when-holdout/case_ids.txt \
+  --output-dir /tmp/jev-who-when-aggregator-001 \
+  --modes fixed fixed_chat \
+  --fixed-plan examples/jev/plans/who_and_when_6.json \
+  --specialist-count 6 \
+  --aggregator-model google/gemini-2.5-flash
+```
+
+`fixed` uses the Jev final judge; `fixed_chat` uses the chat aggregator over the
+same Jev specialist findings. The `aggregator` stage isolates chat-model cost and
+latency, while `judge` contains Jev specialists and the Jev final. Compare the
+two arms on the same paired cases, and treat the aggregator model as the only
+intended difference.
 
 For WebArena, convert prepared `cleaned/` traces with the AgentRewardBench
 annotations, then validate the three-target spec and its fixed plan:

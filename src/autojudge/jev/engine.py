@@ -6,7 +6,7 @@ import asyncio
 import json
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
@@ -18,6 +18,9 @@ from .contracts import (
     JudgePlan,
     TargetSpec,
 )
+
+if TYPE_CHECKING:
+    from .aggregator import ChatAggregator
 
 REJECT_CHOICE = "__reject__"
 ReviewMode = Literal["reviewed", "evidence"]
@@ -104,27 +107,65 @@ def actor_option_id(actor: str, option_id: str) -> str:
     return json.dumps([actor, option_id], ensure_ascii=False, separators=(",", ":"))
 
 
+FINDING_TOP_K = 5
+
+
 def _answer(
-    status: str, selected: list[Candidate] | None = None, error: str | None = None
+    status: str,
+    selected: list[Candidate] | None = None,
+    error: str | None = None,
+    *,
+    probabilities: dict[str, float] | None = None,
+    none_probability: float | None = None,
 ) -> dict[str, Any]:
     selected = selected or []
     return {
         "status": status,
         "selected_ids": [candidate.id for candidate in selected],
         "selected": [candidate.selected_data() for candidate in selected],
+        "probabilities": probabilities,
+        "none_probability": none_probability,
         "error": error,
     }
 
 
+def _top_probabilities(
+    probabilities: dict[str, float] | None, limit: int = FINDING_TOP_K
+) -> dict[str, float] | None:
+    if not probabilities:
+        return None
+    ranked = sorted(probabilities.items(), key=lambda item: (-item[1], item[0]))[:limit]
+    return dict(ranked)
+
+
+def _candidate_probabilities(
+    candidates: list[Candidate], probabilities: dict[str, float]
+) -> dict[str, float]:
+    return {
+        candidate.id: probabilities[candidate.key]
+        for candidate in candidates
+        if candidate.key in probabilities
+    }
+
+
 def _finding_for_final(finding: dict[str, Any]) -> dict[str, Any]:
-    """Pass only the scoped verdict to final; keep full findings in the ledger."""
+    """Pass the scoped verdict and top alternatives to final."""
     answer = finding["answer"]
     return {
         "name": finding["name"],
         "question": finding["question"],
         "status": answer["status"],
         "selected_ids": answer["selected_ids"],
+        "probabilities": _top_probabilities(answer.get("probabilities")),
+        "none_probability": answer.get("none_probability"),
     }
+
+
+def _sum_optional_ints(stages: list[dict[str, Any]], key: str) -> int | None:
+    values = [stage.get(key) for stage in stages]
+    if not values or all(value is None for value in values):
+        return None
+    return sum(int(value) for value in values if value is not None)
 
 
 class JevEvaluator:
@@ -401,8 +442,14 @@ class JevEvaluator:
         calls.append(call)
         if call["status"] != "ok":
             return _answer("error", error=call["error"]), calls
+        candidate_probabilities = _candidate_probabilities(shortlist, probabilities)
+        none_probability = probabilities.get(NONE_OPTION_ID)
         if choice == NONE_OPTION_ID:
-            return _answer("none"), calls
+            return _answer(
+                "none",
+                probabilities=candidate_probabilities,
+                none_probability=none_probability,
+            ), calls
         if choice == REJECT_CHOICE:
             return _answer("error", error="Jev rejected the only candidate"), calls
         chosen = next((candidate for candidate in shortlist if candidate.key == choice), None)
@@ -418,7 +465,12 @@ class JevEvaluator:
                     chosen = await self._review_event_evidence(
                         case, spec, chosen, review_candidates, instructions, stage, calls
                     )
-                return _answer("ok", [chosen]), calls
+                return _answer(
+                    "ok",
+                    [chosen],
+                    probabilities=candidate_probabilities,
+                    none_probability=none_probability,
+                ), calls
             if target.source == "events":
                 review_instructions = (
                     "Compare the candidate events against the preceding and subsequent evidence. "
@@ -451,7 +503,12 @@ class JevEvaluator:
                 )
                 if revised_candidate is not None:
                     chosen = revised_candidate
-        return _answer("ok", [chosen]), calls
+        return _answer(
+            "ok",
+            [chosen],
+            probabilities=candidate_probabilities,
+            none_probability=none_probability,
+        ), calls
 
     async def _review_event_evidence(
         self,
@@ -687,6 +744,61 @@ class JevEvaluator:
         except Exception as exc:  # Keep one target failure in the case ledger.
             return _answer("error", error=f"{type(exc).__name__}: {exc}"), calls
 
+    async def _aggregator_answer(
+        self,
+        aggregator: "ChatAggregator",
+        case: EvaluationCase,
+        spec: EvaluationSpec,
+        target: TargetSpec,
+        findings: list[dict[str, Any]],
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Run one chat-model aggregation and project its IDs through the case."""
+        candidates = candidates_for(case, target)
+        state = self._state(case, spec, prior_judgments=findings)
+        try:
+            status, selected_ids, error, stage = await aggregator.choose(
+                state=state,
+                target=target,
+                candidates=candidates,
+                allow_none=target.allow_none,
+            )
+        except Exception as exc:  # A provider failure is a failed target, not a crash.
+            error = f"{type(exc).__name__}: {exc}"
+            return _answer("error", error=error), {
+                "model": getattr(aggregator, "model", None),
+                "elapsed_seconds": 0.0,
+                "cost_usd": None,
+                "recorded_cost_usd": 0.0,
+                "cost_complete": False,
+                "cost_source": "catalog_estimate",
+                "input_tokens": None,
+                "output_tokens": None,
+                "status": "error",
+                "error": error,
+            }
+        if status == "ok":
+            by_id = {candidate.id: candidate for candidate in candidates}
+            unknown = [
+                candidate_id
+                for candidate_id in selected_ids
+                if candidate_id not in by_id
+            ]
+            if not selected_ids or unknown:
+                return _answer(
+                    "error",
+                    error=(
+                        f"aggregator selected unknown candidate IDs: {unknown}"
+                        if unknown
+                        else "aggregator returned no candidate"
+                    ),
+                ), stage
+            return _answer(
+                "ok", [by_id[candidate_id] for candidate_id in selected_ids]
+            ), stage
+        if status == "none":
+            return _answer("none"), stage
+        return _answer("error", error=error or "aggregator failed"), stage
+
     async def evaluate(
         self,
         case: EvaluationCase,
@@ -694,6 +806,7 @@ class JevEvaluator:
         plan: JudgePlan | None = None,
         *,
         review: ReviewMode | None = None,
+        aggregator: "ChatAggregator | None" = None,
     ) -> dict[str, Any]:
         """Return typed outputs, findings, and complete provider-call provenance."""
         started = perf_counter()
@@ -704,16 +817,24 @@ class JevEvaluator:
             if unknown or missing:
                 raise ValueError(f"Plan target mismatch: unknown={sorted(unknown)}, missing={sorted(missing)}")
 
-        checks = [
-            (
-                f"final:{target.id}",
-                target,
-                target.question
-                + (" Independently verify the specialist findings." if plan is not None else ""),
-                target.allow_none,
-            )
-            for target in spec.targets
-        ]
+        checks = (
+            [
+                (
+                    f"final:{target.id}",
+                    target,
+                    target.question
+                    + (
+                        " Independently verify the specialist findings."
+                        if plan is not None
+                        else ""
+                    ),
+                    target.allow_none,
+                )
+                for target in spec.targets
+            ]
+            if aggregator is None
+            else []
+        )
         if plan is not None:
             checks.extend(
                 (
@@ -741,6 +862,11 @@ class JevEvaluator:
                     "plan": plan.model_dump(mode="json") if plan is not None else None,
                     "calls": [],
                     "elapsed_seconds": perf_counter() - started,
+                    "jev_elapsed_seconds": perf_counter() - started,
+                    "jev_recorded_cost_usd": 0.0,
+                    "jev_cost_usd": 0.0,
+                    "jev_cost_complete": True,
+                    "aggregator": None,
                     "recorded_cost_usd": 0.0,
                     "cost_usd": 0.0,
                     "cost_complete": True,
@@ -775,31 +901,62 @@ class JevEvaluator:
                 )
                 calls.extend(specialist_calls)
 
-        final_runs = await asyncio.gather(
-            *(
-                self._ask_target(
-                    case,
-                    spec,
-                    target,
-                    instructions=(
-                        target.question
-                        + (" Independently verify the specialist findings." if plan is not None else "")
-                    ),
-                    prior_judgments=[
-                        _finding_for_final(item)
-                        for item in findings
-                        if item["target_id"] == target.id
-                    ],
-                    stage=f"final:{target.id}",
-                    review=review,
-                )
-                for target in spec.targets
-            )
-        )
+        aggregator_stages: list[dict[str, Any]] = []
         answers = {}
-        for target, (answer, final_calls) in zip(spec.targets, final_runs):
-            answers[target.id] = answer
-            calls.extend(final_calls)
+        if aggregator is None:
+            final_runs = await asyncio.gather(
+                *(
+                    self._ask_target(
+                        case,
+                        spec,
+                        target,
+                        instructions=(
+                            target.question
+                            + (
+                                " Independently verify the specialist findings."
+                                if plan is not None
+                                else ""
+                            )
+                        ),
+                        prior_judgments=[
+                            _finding_for_final(item)
+                            for item in findings
+                            if item["target_id"] == target.id
+                        ],
+                        stage=f"final:{target.id}",
+                        review=review,
+                    )
+                    for target in spec.targets
+                )
+            )
+            for target, (answer, final_calls) in zip(spec.targets, final_runs):
+                answers[target.id] = answer
+                calls.extend(final_calls)
+            jev_elapsed = perf_counter() - started
+            aggregator_elapsed = 0.0
+        else:
+            jev_elapsed = perf_counter() - started
+            aggregator_started = perf_counter()
+            aggregator_runs = await asyncio.gather(
+                *(
+                    self._aggregator_answer(
+                        aggregator,
+                        case,
+                        spec,
+                        target,
+                        [
+                            _finding_for_final(item)
+                            for item in findings
+                            if item["target_id"] == target.id
+                        ],
+                    )
+                    for target in spec.targets
+                )
+            )
+            aggregator_elapsed = perf_counter() - aggregator_started
+            for target, (answer, stage) in zip(spec.targets, aggregator_runs):
+                answers[target.id] = answer
+                aggregator_stages.append(stage)
 
         failed_final = [target_id for target_id, answer in answers.items() if answer["status"] == "error"]
         failed_specialists = [item["name"] for item in findings if item["answer"]["status"] == "error"]
@@ -809,8 +966,35 @@ class JevEvaluator:
             status = "partial"
         else:
             status = "ok"
-        cost_complete = all(call["cost_complete"] for call in calls)
-        recorded_cost = sum(call["recorded_cost_usd"] for call in calls)
+        jev_cost_complete = all(call["cost_complete"] for call in calls)
+        jev_recorded_cost = sum(call["recorded_cost_usd"] for call in calls)
+        aggregator_recorded_cost = sum(
+            stage["recorded_cost_usd"] for stage in aggregator_stages
+        )
+        aggregator_cost_complete = all(
+            stage["cost_complete"] for stage in aggregator_stages
+        )
+        aggregator_info = None
+        if aggregator is not None:
+            aggregator_info = {
+                "model": getattr(aggregator, "model", None),
+                "elapsed_seconds": aggregator_elapsed,
+                "cost_usd": (
+                    aggregator_recorded_cost if aggregator_cost_complete else None
+                ),
+                "recorded_cost_usd": aggregator_recorded_cost,
+                "cost_complete": aggregator_cost_complete,
+                "cost_source": "catalog_estimate",
+                "input_tokens": _sum_optional_ints(aggregator_stages, "input_tokens"),
+                "output_tokens": _sum_optional_ints(aggregator_stages, "output_tokens"),
+                "status": (
+                    "error"
+                    if any(stage["status"] == "error" for stage in aggregator_stages)
+                    else "ok"
+                ),
+            }
+        cost_complete = jev_cost_complete and aggregator_cost_complete
+        recorded_cost = jev_recorded_cost + aggregator_recorded_cost
         errors = [
             f"{target_id}: {answers[target_id]['error']}" for target_id in failed_final
         ] + [f"specialist {name} failed" for name in failed_specialists]
@@ -822,6 +1006,11 @@ class JevEvaluator:
             "plan": plan.model_dump(mode="json") if plan is not None else None,
             "calls": calls,
             "elapsed_seconds": perf_counter() - started,
+            "jev_elapsed_seconds": jev_elapsed,
+            "jev_recorded_cost_usd": jev_recorded_cost,
+            "jev_cost_usd": jev_recorded_cost if jev_cost_complete else None,
+            "jev_cost_complete": jev_cost_complete,
+            "aggregator": aggregator_info,
             "recorded_cost_usd": recorded_cost,
             "cost_usd": recorded_cost if cost_complete else None,
             "cost_complete": cost_complete,
