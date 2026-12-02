@@ -53,49 +53,36 @@ async def get_content_function(
         DatabaseError: Connection/query failures
         JSONDecodeError: Invalid JSON in content field
     """
-    VALID_TABLES = {"agent_error"}
-    # fallback_table = (
-    #     (VALID_TABLES - {table_name}).pop() if table_name in VALID_TABLES else None
-    # )
-    fallback_table = ["agent_error"]
-    table_name = "agent_error"
+    valid_tables = {"our_mas", "who_when", "trail", "agent_error"}
+    if table_name not in valid_tables:
+        return GetContentOutput(content=None, message="Invalid table_name")
 
+    conn = None
     try:
+        from psycopg2 import sql
         conn = psycopg2.connect(
-            dbname=DB_NAME,
-            user=DB_USER,
-            password=DB_PASSWORD or None,
-            host=DB_HOST,
-            port=DB_PORT,
+            dbname=DB_NAME, user=DB_USER, password=DB_PASSWORD or None,
+            host=DB_HOST, port=DB_PORT, connect_timeout=10,
         )
-        cur = conn.cursor()
-
-        tables_to_try = [table_name]
-        if fallback_table:
-            tables_to_try.append(fallback_table)
-            print("Attention, use fallback: ", fallback_table[0])
-        print("Use table: ", table_name)
-
-        for tbl in tables_to_try:
-            cur.execute(f"SELECT content FROM {tbl} WHERE state_id = %s", (state_id,))
+        with conn.cursor() as cur:
+            cur.execute(
+                sql.SQL("SELECT content FROM {} WHERE state_id = %s").format(
+                    sql.Identifier(table_name)
+                ),
+                (state_id,),
+            )
             result = cur.fetchone()
-            if result:
-                content = result[0]
-                if not isinstance(content, dict):
-                    content = json.loads(content)
-                cur.close()
-                conn.close()
-                found_in = f" (found in '{tbl}')" if tbl != table_name else ""
-                return GetContentOutput(content=content, message=f"Success{found_in}")
-
-        cur.close()
-        conn.close()
-        return GetContentOutput(
-            content=None,
-            message=f"State_id not found in any table ({', '.join(tables_to_try)})",
-        )
+        if not result:
+            return GetContentOutput(content=None, message="State_id not found")
+        content = result[0]
+        if not isinstance(content, dict):
+            content = json.loads(content)
+        return GetContentOutput(content=content, message="Success")
     except Exception as e:
         return GetContentOutput(content=None, message=str(e))
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 get_content_tool = Tool(

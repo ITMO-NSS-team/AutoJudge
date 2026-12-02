@@ -1,0 +1,83 @@
+# Open-model reproducibility: Who&When summary + PostgreSQL retrieval
+
+Branch: `experiment/open-model-reproducibility`, based on main `2aa0074`.
+
+Models: begin with `deepseek/deepseek-v4.1-flash`; next candidates
+`z-ai/glm-5.3`, `qwen/qwen3.5-35b-a3b`. Availability/pricing and supported
+parameters are saved in `models.json` from the live OpenRouter catalogue.
+Model/provider response identities are retained for every request. Catalogue
+availability is not proof of open-source licensing; check weights/licenses
+before describing a final result as fully open-source.
+
+## Protocol
+
+- 58 Hand and 126 Algo traces from pinned parquet bytes (hashes in protocol.json).
+- Hand is development data. Algo overlaps with Hand; no untouched-holdout claim.
+- Exactly 2, then 3, 4, 5 intermediate judges **plus one aggregator**.
+- Temperature 0.0 for summaries, pool generation, judges and aggregation.
+- Same selected model for preparation, judges and aggregator. Summaries are
+  generated once with initial DeepSeek, validated for complete step coverage,
+  persisted, and shared across counts and later candidate models.
+- Summary generation sees original steps; judge/pool inputs contain summaries,
+  not raw steps or reference labels. Original records are retrieved from a
+  dedicated local PostgreSQL cluster, isolated from the user's database.
+- Tool access restricted to current subset/trace, including aggregator. Retrieval
+  requests/results saved. No silent `agent_error` fallback.
+- Main's pool template, taxonomy, output contract and tool examples are reused.
+  Transport is a standalone, auditable OpenRouter runner, **not byte-identical
+  to the legacy PydanticAI executor**. No previous score is a matched baseline
+  for this transport without a rerun.
+- Up to 3 HTTP attempts, 10 tool rounds, 8192 output tokens per request;
+  concurrency <=4. Invalid pool counts/verdicts fail explicitly, no silent trim.
+- Failure retained as incorrect. Exact agent names; one-based predictions versus
+  zero-based reference +1. Missing/invalid steps fail validation.
+- All requests/responses, usage, provider, wall time, prompts, pools, intermediate
+  findings and final output saved. No authorization headers/API key saved.
+- Reported cost is recorded API usage; missing-usage attempts counted explicitly.
+  Summary calls are charged at their original execution point (typically n=2),
+  so raw per-count totals are **not** directly comparable end-to-end costs.
+  Reconcile shared summary costs separately before publication.
+
+## Reproduce
+
+Install `requirements.txt` into an environment; PostgreSQL client/server required.
+Initialize a dedicated cluster with local trust restricted to loopback:
+
+```bash
+/usr/lib/postgresql/14/bin/initdb -D /tmp/autojudge-open-models-pg -A trust -U alina
+/usr/lib/postgresql/14/bin/pg_ctl -D /tmp/autojudge-open-models-pg \
+  -l /tmp/autojudge-open-models-pg.log \
+  -o '-p 55439 -k /tmp -h 127.0.0.1' start
+python experiments/open_models/run.py prepare
+python experiments/open_models/run.py run --limit 1 --judges 2
+python experiments/open_models/run.py run
+python experiments/open_models/run.py report
+```
+
+`prepare` currently copies the frozen parquet snapshot from the existing local
+artifact at `/home/alina/Desktop/AutoJudge/artifacts/iclr-table3-worktree/rebuttal/fixed_pool_comparison/data`.
+For another machine, supply the identical dataset files at `data/` and adjust
+this source path. Data acquisition revision from the retained experiment:
+`59b9fcba1aaed7bbf206b5f4d3c68b8face2f49c` (Kevin355/Who_and_When).
+API key comes from OPENROUTER_API_KEY or the original workspace .env; no key
+is copied into the worktree. For another machine export OPENROUTER_API_KEY.
+
+Successful/failed `result.json` files are both resumed without another paid
+attempt. Technical pilot failures must be archived separately before a deliberate
+retry. A `--limit` run is a technical pilot, not a benchmark score.
+
+## Core repair
+
+`src/autojudge/db/db_tools.py` now honors the requested allowlisted table,
+uses quoted identifiers and parameterized state IDs, closes connections on all
+paths, and returns an explicit miss rather than falling back to another dataset.
+The experiment runner additionally scopes lookup by subset and trace, preventing
+cross-split collisions in shared question IDs.
+
+The report additionally separates evaluation cost, shared cached summary cost,
+and cold total (evaluation + the same summaries charged once per condition).
+Technical pilot truncation cost remains outside benchmark costs and must be
+reported separately as experiment-development overhead. Trace-level concurrency
+is configurable with `--trace-concurrency`, request concurrency remains <=4.
+PostgreSQL connection is configurable via WW_PG_HOST/PORT/USER/DATABASE;
+WW_DATA_SOURCE and WW_ENV_FILE override local preparation paths.

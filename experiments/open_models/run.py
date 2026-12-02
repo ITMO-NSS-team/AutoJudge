@@ -1,0 +1,190 @@
+"""Auditable OpenRouter runner using main's prompts and fixed parallel graph.
+A standalone transport avoids legacy launcher dependencies; this is not a claim
+of byte-identical execution to the PydanticAI runtime. See protocol.json.
+"""
+import argparse, ast, asyncio, hashlib, json, os, subprocess, time, sys
+from pathlib import Path
+import httpx
+import pandas as pd
+from dotenv import dotenv_values
+
+ROOT=Path(__file__).resolve().parents[2]
+BASE=ROOT/'experiments/open_models'
+DATA=BASE/'data'
+ART=BASE/'artifacts'
+MODEL='deepseek/deepseek-v4.1-flash'
+PG=['psql','-X','-q','-h',os.getenv('WW_PG_HOST','127.0.0.1'),'-p',os.getenv('WW_PG_PORT','55439'),'-U',os.getenv('WW_PG_USER',os.getenv('USER','alina')),'-d',os.getenv('WW_PG_DATABASE','postgres'),'-v','ON_ERROR_STOP=1']
+def dump(p,x):
+ p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(x,ensure_ascii=False,indent=2,default=str))
+def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+def sql(q): return subprocess.run(PG+['-Atc',q],check=True,capture_output=True,text=True).stdout.strip()
+def prompts():
+ ns={}
+ for fname in ['common.py','pool_prompts.py']:
+  tree=ast.parse((ROOT/'src/autojudge/meta_agents/prompts'/fname).read_text())
+  tree.body=[n for n in tree.body if not isinstance(n,ast.ImportFrom) or n.level==0]
+  exec(compile(tree,fname,'exec'),ns)
+ import runpy
+ ww=runpy.run_path(str(ROOT/'src/autojudge/meta_agents/prompts/output_schema_prompts/ww_bench.py'))
+ return ns,ww
+P,W=prompts()
+TOOL={'type':'function','function':{'name':'get_content_tool','description':'Fetch original complete trace step from PostgreSQL by state_id. Only steps belonging to the current trace are allowed.','parameters':{'type':'object','properties':{'state_id':{'type':'string'},'table_name':{'type':'string','enum':['who_when']}},'required':['state_id','table_name'],'additionalProperties':False}}}
+def parse(s):
+ s=s.strip()
+ if s.startswith('```'):s=s.split('\n',1)[1].rsplit('```',1)[0]
+ return json.loads(s)
+def fetch(subset,tid,args):
+ sid=args.get('state_id','')
+ if args.get('table_name')!='who_when' or not sid.startswith(tid+'_'):return {'error':'invalid table or foreign trace state'}
+ # Values are escaped as SQL literals; table name is a fixed literal.
+ lit=lambda x:"'"+str(x).replace("'","''")+"'"
+ v=sql('SELECT content::text FROM who_when WHERE subset='+lit(subset)+' AND trace_id='+lit(tid)+' AND state_id='+lit(sid))
+ return {'content':json.loads(v),'message':'Success'} if v else {'content':None,'message':'State not found'}
+class Runner:
+ def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=180)
+ async def call(self,path,stage,messages,tools=False):
+  for attempt in range(3):
+   request={'model':self.model,'temperature':0.0,'max_tokens':8192,'messages':messages,'provider':{'require_parameters':True}}
+   if tools:request['tools']=[TOOL]
+   t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t}
+   try:
+    async with self.sem:
+     r=await self.client.post('https://openrouter.ai/api/v1/chat/completions',headers={'Authorization':'Bearer '+self.key},json=request)
+    rec.update(status=r.status_code,response=r.json(),seconds=time.time()-t)
+    stamp=f'{time.time_ns()}-{stage}-{attempt}.json';dump(path/'calls'/stamp,rec)
+    r.raise_for_status();d=rec['response']
+    if d.get('error'):raise RuntimeError(str(d['error']))
+    return d['choices'][0]['message']
+   except Exception as e:
+    if 'status' not in rec:rec.update(error=type(e).__name__+': '+str(e),seconds=time.time()-t);dump(path/'calls'/f'{time.time_ns()}-{stage}-{attempt}.json',rec)
+    if attempt==2:raise
+    await asyncio.sleep(2**attempt)
+ async def agent(self,path,stage,instructions,payload,subset,tid,tools=True):
+  messages=[{'role':'system','content':instructions},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}]
+  for turn in range(10):
+   m=await self.call(path,stage,messages,tools)
+   messages.append({k:v for k,v in m.items() if k in ['role','content','tool_calls','reasoning_content','reasoning_details'] and v is not None})
+   if not m.get('tool_calls'):return m.get('content','')
+   for tool in m['tool_calls']:
+    try:args=json.loads(tool['function']['arguments']);result=fetch(subset,tid,args)
+    except Exception as e:args={};result={'error':type(e).__name__+': '+str(e)}
+    dump(path/'retrieval'/f'{time.time_ns()}.json',{'judge':stage,'arguments':args,'result':result})
+    messages.append({'role':'tool','tool_call_id':tool['id'],'content':json.dumps(result,ensure_ascii=False)})
+  raise RuntimeError('tool round limit reached')
+ async def trace(self,subset,row,n):
+  tid=str(row['question_ID']);path=ART/self.model.replace('/','__')/f'judges-{n}'/subset/tid
+  if (path/'result.json').exists():return
+  path.mkdir(parents=True,exist_ok=True)
+  started=time.time()
+  try:
+   sp=BASE/'summaries'/subset/f'{tid}.json'
+   if sp.exists():summary=json.loads(sp.read_text())
+   else:
+    # Generate once and reuse for every judge count. No labels enter model input.
+    hist=[{'state_id':f'{tid}_{i}','step':i,'content':x} for i,x in enumerate(row['history'],1)]
+    payload={'query':row['question'],'steps':hist}
+    dump(path/'summary_input.json',payload)
+    steps=[]
+    for offset in range(0,len(hist),8):
+     batch={'query':row['question'],'steps':hist[offset:offset+8]}
+     cache=BASE/'summary_batches'/subset/tid/f'{offset:04d}.json'
+     if cache.exists():part=json.loads(cache.read_text())
+     else:
+      text=await self.agent(path,f'summary-{offset:04d}','Summarize every supplied execution step in order. Preserve state_id, one-based step, agent name, tool failures, numerical claims and uncertainty. Do not evaluate or assign blame. Return JSON {"steps":[{"state_id":"...","step":1,"agent":"...","summary":"..."}]}. Include every supplied step. Keep each summary below 60 words.',batch,subset,tid,False)
+      part=parse(text)
+      if [x['state_id'] for x in part['steps']]!=[x['state_id'] for x in batch['steps']]:raise ValueError('Summary batch coverage/order mismatch')
+      dump(cache,part)
+     steps.extend(part['steps'])
+    summary={'steps':steps}
+    ids=[x['state_id'] for x in summary['steps']]
+    if ids!=[x['state_id'] for x in hist]:raise ValueError('Summary step coverage/order mismatch')
+    dump(sp,summary);dump(sp.with_suffix('.meta.json'),{'model':self.model,'temperature':0.0,'source_calls':str(path/'calls'),'raw_input_sha256':hashlib.sha256(json.dumps(payload,ensure_ascii=False).encode()).hexdigest()})
+   payload={'query':row['question'],'history_for_evaluating':summary,'table_name':'who_when'}
+   dump(path/'input.json',payload)
+   prompt=P['DEFAULT_POOL_INSTRUCT_EXTENDED'].substitute(taxonomy=W['taxonomy'],judge_output_format=W['output_schema'],examples=P['examples_tools'])
+   prompt+=f'\nMANDATORY: Generate exactly {n} intermediate judges PLUS exactly one FINAL_AGGREGATOR ({n+1} total). Use the requested model for every judge. Return ONLY a JSON array of objects with name, instructions, mcp_tools. No other judges.'
+   pool=parse(await self.agent(path,'pool',prompt,payload,subset,tid,False))
+   mids=[x for x in pool if x['name']!='FINAL_AGGREGATOR'];aggs=[x for x in pool if x['name']=='FINAL_AGGREGATOR']
+   if len(mids)!=n or len(aggs)!=1 or len({x['name'] for x in pool})!=n+1:raise ValueError('Generated judge count/names do not match protocol')
+   dump(path/'pool.json',pool)
+   out=await asyncio.gather(*[self.agent(path,f'judge-{i}',j['instructions'],payload,subset,tid) for i,j in enumerate(mids)])
+   findings=[{'node_name':j['name'],'node_role':j['instructions'],'output':o} for j,o in zip(mids,out)]
+   dump(path/'findings.json',findings)
+   final=parse(await self.agent(path,'aggregator',aggs[0]['instructions']+'\n'+W['output_schema'],{**payload,'parent_nodes':findings},subset,tid))
+   if not isinstance(final.get('agent'),str) or not isinstance(final.get('reason'),str):raise ValueError('Invalid verdict fields')
+   final['step']=int(final['step'])
+   if not 1<=final['step']<=len(row['history']):raise ValueError('Verdict step outside trace')
+   result={'status':'ok','prediction':final}
+  except Exception as e:result={'status':'failed','error':type(e).__name__+': '+str(e)}
+  result.update(subset=subset,trace_id=tid,judges=n,seconds=time.time()-started,reference={'agent':str(row['mistake_agent']),'step':int(row['mistake_step'])+1})
+  dump(path/'result.json',result);print(subset,n,tid,result['status'],flush=True)
+
+def prepare():
+ source=Path(os.getenv('WW_DATA_SOURCE',str(ROOT.parent/'AutoJudge/artifacts/iclr-table3-worktree/rebuttal/fixed_pool_comparison/data')))
+ import shutil
+ DATA.mkdir(parents=True,exist_ok=True)
+ for f in ['Hand-Crafted.parquet','Algorithm-Generated.parquet']:
+  if not (DATA/f).exists():shutil.copy2(source/f,DATA/f)
+ sql('CREATE TABLE IF NOT EXISTS who_when (subset TEXT NOT NULL,trace_id TEXT NOT NULL,state_id TEXT NOT NULL,content JSONB NOT NULL,PRIMARY KEY(subset,state_id))')
+ # COPY writes only this experiment's isolated PostgreSQL cluster.
+ import io,csv
+ buf=io.StringIO();w=csv.writer(buf)
+ for subset,f in [('hand','Hand-Crafted.parquet'),('algo','Algorithm-Generated.parquet')]:
+  for _,r in pd.read_parquet(DATA/f).iterrows():
+   for i,x in enumerate(r['history'],1):w.writerow([subset,r['question_ID'],f'{r["question_ID"]}_{i}',json.dumps(x,ensure_ascii=False)])
+ # Fresh preparation only; no truncate of an existing dataset.
+ if sql('SELECT count(*) FROM who_when')=='0':subprocess.run(PG+['-c','COPY who_when FROM STDIN WITH (FORMAT csv)'],input=buf.getvalue(),text=True,check=True,capture_output=True)
+ catalog=httpx.get('https://openrouter.ai/api/v1/models',timeout=60).json();dump(BASE/'models.json',{'retrieved_at':time.time(),'data':[m for m in catalog['data'] if m['id'] in [MODEL,'z-ai/glm-5.3','qwen/qwen3.5-35b-a3b']]})
+ dump(BASE/'protocol.json',{'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'temperature_all_stages':0.0,'intermediate_judges':[2,3,4,5],'aggregators':1,'mode':'summary+PostgreSQL retrieval','summary':'generated once with DeepSeek in batches of 8 steps, reused across counts/models; coverage validated','aggregator_tools':True,'request_attempts':3,'tool_round_limit':10,'max_output_tokens':8192,'max_concurrent_requests':4,'transport':'standalone OpenRouter Chat Completions; main pool prompts and fixed parallel graph; not byte-identical to PydanticAI','scoring':'exact agent; one-based predictions vs reference mistake_step+1; failed traces incorrect','data':{p.name:sha(p) for p in DATA.glob('*.parquet')},'prompt_sources':{str(p.relative_to(ROOT)):sha(p) for p in (ROOT/'src/autojudge/meta_agents/prompts').rglob('*.py')}})
+ print('prepared PostgreSQL records:',sql('SELECT count(*) FROM who_when'))
+def report(model):
+ rows=[]
+ for n in [2,3,4,5]:
+  for sub in ['hand','algo']:
+   folder=ART/model.replace('/','__')/f'judges-{n}'/sub
+   results=[json.loads(p.read_text()) for p in folder.glob('*/result.json')]
+   if not results:continue
+   calls=[json.loads(p.read_text()) for p in folder.glob('*/calls/*.json')];us=[x.get('response',{}).get('usage',{}) for x in calls]
+   ok=[r for r in results if r['status']=='ok'];total=len(results)
+   rows.append({'model':model,'judges':n,'subset':sub,'completed':total,'valid':len(ok),'agent_accuracy':sum(r['prediction']['agent']==r['reference']['agent'] for r in ok)/total,'step_accuracy':sum(r['prediction']['step']==r['reference']['step'] for r in ok)/total,'recorded_usd':sum(u.get('cost',0) or 0 for u in us),'input_tokens':sum(u.get('prompt_tokens',0) for u in us),'output_tokens':sum(u.get('completion_tokens',0) for u in us),'retrieval_calls':len(list(folder.glob('*/retrieval/*.json'))),'unknown_usage_attempts':sum(not bool(u) for u in us)})
+ # Reconcile shared summary preparation so judge counts have comparable totals.
+ for r in rows:
+  folder=ART/model.replace('/','__')/f'judges-{r["judges"]}'/r['subset']
+  tids=[p.parent.name for p in folder.glob('*/result.json')]
+  own_summary=0.0; shared_summary=0.0
+  for tid in tids:
+   for p in (folder/tid/'calls').glob('*.json'):
+    x=json.loads(p.read_text())
+    if x['stage'].startswith('summary'):own_summary+=x.get('response',{}).get('usage',{}).get('cost',0) or 0
+   meta=BASE/'summaries'/r['subset']/f'{tid}.meta.json'
+   if meta.exists():
+    source=Path(json.loads(meta.read_text())['source_calls'])
+    for p in source.glob('*.json'):
+     x=json.loads(p.read_text())
+     if x['stage'].startswith('summary'):shared_summary+=x.get('response',{}).get('usage',{}).get('cost',0) or 0
+  r['evaluation_usd']=r['recorded_usd']-own_summary
+  r['shared_summary_usd']=shared_summary
+  r['cold_total_usd']=r['evaluation_usd']+shared_summary
+ dump(BASE/'report.json',rows)
+ lines=['| Model | Judges | Subset | Completed | Valid | Agent % | Step % | Eval USD | Summary USD | Cold USD | Retrieval calls |','|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|']
+ for r in rows:lines.append(f'| {model} | {r["judges"]} | {r["subset"]} | {r["completed"]} | {r["valid"]} | {100*r["agent_accuracy"]:.2f} | {100*r["step_accuracy"]:.2f} | {r["evaluation_usd"]:.6f} | {r["shared_summary_usd"]:.6f} | {r["cold_total_usd"]:.6f} | {r["retrieval_calls"]} |')
+ (BASE/'report.md').write_text('\n'.join(lines)+'\n')
+ for r in rows:print(json.dumps(r))
+async def main(args):
+ key=os.environ.get('OPENROUTER_API_KEY') or dotenv_values(os.getenv('WW_ENV_FILE',str(ROOT.parent/'AutoJudge/.env'))).get('OPENROUTER_API_KEY')
+ runner=Runner(key,args.model)
+ try:
+  for n in args.judges:
+   for sub,f in [('hand','Hand-Crafted.parquet'),('algo','Algorithm-Generated.parquet')]:
+    d=pd.read_parquet(DATA/f)
+    if args.limit:d=d.head(args.limit)
+    rows=[row for _,row in d.iterrows()]
+    for start in range(0,len(rows),args.trace_concurrency):
+     await asyncio.gather(*[runner.trace(sub,row,n) for row in rows[start:start+args.trace_concurrency]])
+   report(args.model)
+ finally:await runner.client.aclose()
+if __name__=='__main__':
+ ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
+ if a.command=='prepare':prepare()
+ elif a.command=='report':report(a.model)
+ else:asyncio.run(main(a))
