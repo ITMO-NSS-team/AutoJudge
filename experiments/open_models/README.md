@@ -110,3 +110,12 @@ with a 1800-second HTTP timeout. Temperature remains 0.0. The complete 32768-tok
 pilot is archived under pilot_failures/output-limit-32768. The eight-cell pilot
 is restarted before any full grid; provider output-limit rejections are explicit,
 with no silent reduction of the requested budget.
+
+Transport v2 repair: streaming SSE with raw event logs and per-request pending
+status; 120-second read inactivity timeout, 1800-second overall cap. Relace is
+excluded after two reasoning-only responses with finish_reason=stop. Empty
+responses are now retried within the three-attempt policy. Failed pre-repair
+results are preserved as result-before-stream-v2.json before retry. See
+transport-amendment.json. Completed exploratory results from the older transport
+are retained: final comparisons must stratify transport versions or rerun with
+a uniform provider policy. The interrupted old requests may have unknown usage.

@@ -41,24 +41,60 @@ def fetch(subset,tid,args):
  v=sql('SELECT content::text FROM who_when WHERE subset='+lit(subset)+' AND trace_id='+lit(tid)+' AND state_id='+lit(sid))
  return {'content':json.loads(v),'message':'Success'} if v else {'content':None,'message':'State not found'}
 class Runner:
- def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=1800)
+ def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=httpx.Timeout(120,connect=30))
  async def call(self,path,stage,messages,tools=False):
   for attempt in range(3):
-   request={'model':self.model,'temperature':0.0,'max_tokens':1000000,'messages':messages,'provider':{'require_parameters':True}}
+   request={'model':self.model,'temperature':0.0,'max_tokens':1000000,'messages':messages,'provider':{'require_parameters':True,'ignore':['Relace']},'stream':True,'stream_options':{'include_usage':True}}
    if tools:request['tools']=[TOOL]
-   t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t}
+   t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t,'transport_version':'stream-v2'}
+   stamp=f'{time.time_ns()}-{stage}-{attempt}'
+   log=path/'calls'/(stamp+'.json');pending=path/'pending'/(stamp+'.json')
+   dump(pending,{'stage':stage,'started':t,'state':'waiting_for_slot'})
    try:
     async with self.sem:
-     r=await self.client.post('https://openrouter.ai/api/v1/chat/completions',headers={'Authorization':'Bearer '+self.key},json=request)
-    rec.update(status=r.status_code,response=r.json(),seconds=time.time()-t)
-    stamp=f'{time.time_ns()}-{stage}-{attempt}.json';dump(path/'calls'/stamp,rec)
-    r.raise_for_status();d=rec['response']
-    if d.get('error'):raise RuntimeError(str(d['error']))
-    return d['choices'][0]['message']
+     dump(pending,{'stage':stage,'started':t,'state':'request_sent'})
+     async with asyncio.timeout(1800):
+      async with self.client.stream('POST','https://openrouter.ai/api/v1/chat/completions',headers={'Authorization':'Bearer '+self.key},json=request) as response:
+       rec['status']=response.status_code
+       if response.status_code!=200:
+        body=await response.aread();rec['response']={'error':body.decode(errors='replace')};response.raise_for_status()
+       message={'role':'assistant','content':''};toolcalls={};data={};finish=None;events=0
+       streamfile=path/'streams'/(stamp+'.jsonl');streamfile.parent.mkdir(parents=True,exist_ok=True)
+       with streamfile.open('w') as streamlog:
+        async for line in response.aiter_lines():
+         dump(pending,{'stage':stage,'started':t,'last_activity':time.time(),'state':'receiving','events':events})
+         if not line.startswith('data:'):continue
+         raw=line[5:].strip()
+         if raw=='[DONE]':break
+         if not raw:continue
+         event=json.loads(raw);events+=1
+         streamlog.write(json.dumps(event,ensure_ascii=False)+'\n');streamlog.flush()
+         for key in ['id','model','provider','usage']:
+          if event.get(key) is not None:data[key]=event[key]
+         if event.get('error'):raise RuntimeError(str(event['error']))
+         for choice in event.get('choices',[]):
+          if choice.get('finish_reason'):finish=choice['finish_reason']
+          delta=choice.get('delta',{})
+          for key in ['content','reasoning','reasoning_content']:
+           if delta.get(key):message[key]=message.get(key,'')+delta[key]
+          if delta.get('reasoning_details'):message.setdefault('reasoning_details',[]).extend(delta['reasoning_details'])
+          for tc in delta.get('tool_calls',[]):
+           index=tc['index'];current=toolcalls.setdefault(index,{'id':'','type':'function','function':{'name':'','arguments':''}})
+           if tc.get('id'):current['id']=tc['id']
+           for key in ['name','arguments']:
+            if tc.get('function',{}).get(key):current['function'][key]+=tc['function'][key]
+       if toolcalls:message['tool_calls']=[toolcalls[i] for i in sorted(toolcalls)]
+       data['choices']=[{'message':message,'finish_reason':finish}]
+       rec.update(response=data,seconds=time.time()-t);dump(log,rec)
+       if not message.get('content') and not message.get('tool_calls'):raise ValueError('Provider returned empty final content: '+str(finish))
+       if finish=='length':raise ValueError('Output token limit reached')
+       return message
    except Exception as e:
-    if 'status' not in rec:rec.update(error=type(e).__name__+': '+str(e),seconds=time.time()-t);dump(path/'calls'/f'{time.time_ns()}-{stage}-{attempt}.json',rec)
+    rec.update(error=type(e).__name__+': '+str(e),seconds=time.time()-t);dump(log,rec)
     if attempt==2:raise
     await asyncio.sleep(2**attempt)
+   finally:
+    pending.unlink(missing_ok=True)
  async def agent(self,path,stage,instructions,payload,subset,tid,tools=True):
   messages=[{'role':'system','content':instructions},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}]
   for turn in range(10):
@@ -118,7 +154,7 @@ class Runner:
    if not 1<=final['step']<=len(row['history']):raise ValueError('Verdict step outside trace')
    result={'status':'ok','prediction':final}
   except Exception as e:result={'status':'failed','error':type(e).__name__+': '+str(e)}
-  result.update(subset=subset,trace_id=tid,judges=n,seconds=time.time()-started,reference={'agent':str(row['mistake_agent']),'step':int(row['mistake_step'])+1})
+  result.update(transport_version='stream-v2',subset=subset,trace_id=tid,judges=n,seconds=time.time()-started,reference={'agent':str(row['mistake_agent']),'step':int(row['mistake_step'])+1})
   dump(path/'result.json',result);print(subset,n,tid,result['status'],flush=True)
 
 def prepare():
