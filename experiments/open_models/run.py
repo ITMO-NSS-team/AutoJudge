@@ -41,10 +41,10 @@ def fetch(subset,tid,args):
  v=sql('SELECT content::text FROM who_when WHERE subset='+lit(subset)+' AND trace_id='+lit(tid)+' AND state_id='+lit(sid))
  return {'content':json.loads(v),'message':'Success'} if v else {'content':None,'message':'State not found'}
 class Runner:
- def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=180)
+ def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=1800)
  async def call(self,path,stage,messages,tools=False):
   for attempt in range(3):
-   request={'model':self.model,'temperature':0.0,'max_tokens':32768,'messages':messages,'provider':{'require_parameters':True}}
+   request={'model':self.model,'temperature':0.0,'max_tokens':1000000,'messages':messages,'provider':{'require_parameters':True}}
    if tools:request['tools']=[TOOL]
    t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t}
    try:
@@ -137,7 +137,7 @@ def prepare():
  # Fresh preparation only; no truncate of an existing dataset.
  if sql('SELECT count(*) FROM who_when')=='0':subprocess.run(PG+['-c','COPY who_when FROM STDIN WITH (FORMAT csv)'],input=buf.getvalue(),text=True,check=True,capture_output=True)
  catalog=httpx.get('https://openrouter.ai/api/v1/models',timeout=60).json();dump(BASE/'models.json',{'retrieved_at':time.time(),'data':[m for m in catalog['data'] if m['id'] in [MODEL,'z-ai/glm-5.3','qwen/qwen3.5-35b-a3b']]})
- dump(BASE/'protocol.json',{'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'temperature_all_stages':0.0,'intermediate_judges':[2,3,4,5],'aggregators':1,'mode':'summary+PostgreSQL retrieval','summary':'generated once with DeepSeek in batches of 8 steps, reused across counts/models; coverage validated','aggregator_tools':True,'request_attempts':3,'tool_round_limit':10,'max_output_tokens':32768,'max_concurrent_requests':4,'transport':'standalone OpenRouter Chat Completions; main pool prompts and fixed parallel graph; not byte-identical to PydanticAI','scoring':'exact agent; one-based predictions vs reference mistake_step+1; failed traces incorrect','data':{p.name:sha(p) for p in DATA.glob('*.parquet')},'prompt_sources':{str(p.relative_to(ROOT)):sha(p) for p in (ROOT/'src/autojudge/meta_agents/prompts').rglob('*.py')}})
+ dump(BASE/'protocol.json',{'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'temperature_all_stages':0.0,'intermediate_judges':[2,3,4,5],'aggregators':1,'mode':'summary+PostgreSQL retrieval','summary':'generated once with DeepSeek in batches of 8 steps, reused across counts/models; coverage validated','aggregator_tools':True,'request_attempts':3,'tool_round_limit':10,'max_output_tokens':1000000,'max_concurrent_requests':4,'transport':'standalone OpenRouter Chat Completions; main pool prompts and fixed parallel graph; not byte-identical to PydanticAI','scoring':'exact agent; one-based predictions vs reference mistake_step+1; failed traces incorrect','data':{p.name:sha(p) for p in DATA.glob('*.parquet')},'prompt_sources':{str(p.relative_to(ROOT)):sha(p) for p in (ROOT/'src/autojudge/meta_agents/prompts').rglob('*.py')}})
  print('prepared PostgreSQL records:',sql('SELECT count(*) FROM who_when'))
 def report(model):
  rows=[]

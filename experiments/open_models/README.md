@@ -104,3 +104,9 @@ with **32768 max output tokens for every stage/model/count**, temperature unchan
 The earlier 8192 value above describes the superseded technical pilot only.
 Cached summaries are retained with corrected provenance paths. One interrupted
 in-flight request may have unreported usage; no zero-cost claim is made for it.
+
+Current amendment: at the user’s request, max_tokens is **1,000,000 per call**,
+with a 1800-second HTTP timeout. Temperature remains 0.0. The complete 32768-token
+pilot is archived under pilot_failures/output-limit-32768. The eight-cell pilot
+is restarted before any full grid; provider output-limit rejections are explicit,
+with no silent reduction of the requested budget.
