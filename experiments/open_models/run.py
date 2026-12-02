@@ -44,7 +44,7 @@ class Runner:
  def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=180)
  async def call(self,path,stage,messages,tools=False):
   for attempt in range(3):
-   request={'model':self.model,'temperature':0.0,'max_tokens':8192,'messages':messages,'provider':{'require_parameters':True}}
+   request={'model':self.model,'temperature':0.0,'max_tokens':32768,'messages':messages,'provider':{'require_parameters':True}}
    if tools:request['tools']=[TOOL]
    t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t}
    try:
@@ -64,7 +64,9 @@ class Runner:
   for turn in range(10):
    m=await self.call(path,stage,messages,tools)
    messages.append({k:v for k,v in m.items() if k in ['role','content','tool_calls','reasoning_content','reasoning_details'] and v is not None})
-   if not m.get('tool_calls'):return m.get('content','')
+   if not m.get('tool_calls'):
+    if not m.get('content'):raise ValueError('Empty final content (possibly reasoning/output truncation)')
+    return m['content']
    for tool in m['tool_calls']:
     try:args=json.loads(tool['function']['arguments']);result=fetch(subset,tid,args)
     except Exception as e:args={};result={'error':type(e).__name__+': '+str(e)}
@@ -135,7 +137,7 @@ def prepare():
  # Fresh preparation only; no truncate of an existing dataset.
  if sql('SELECT count(*) FROM who_when')=='0':subprocess.run(PG+['-c','COPY who_when FROM STDIN WITH (FORMAT csv)'],input=buf.getvalue(),text=True,check=True,capture_output=True)
  catalog=httpx.get('https://openrouter.ai/api/v1/models',timeout=60).json();dump(BASE/'models.json',{'retrieved_at':time.time(),'data':[m for m in catalog['data'] if m['id'] in [MODEL,'z-ai/glm-5.3','qwen/qwen3.5-35b-a3b']]})
- dump(BASE/'protocol.json',{'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'temperature_all_stages':0.0,'intermediate_judges':[2,3,4,5],'aggregators':1,'mode':'summary+PostgreSQL retrieval','summary':'generated once with DeepSeek in batches of 8 steps, reused across counts/models; coverage validated','aggregator_tools':True,'request_attempts':3,'tool_round_limit':10,'max_output_tokens':8192,'max_concurrent_requests':4,'transport':'standalone OpenRouter Chat Completions; main pool prompts and fixed parallel graph; not byte-identical to PydanticAI','scoring':'exact agent; one-based predictions vs reference mistake_step+1; failed traces incorrect','data':{p.name:sha(p) for p in DATA.glob('*.parquet')},'prompt_sources':{str(p.relative_to(ROOT)):sha(p) for p in (ROOT/'src/autojudge/meta_agents/prompts').rglob('*.py')}})
+ dump(BASE/'protocol.json',{'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'temperature_all_stages':0.0,'intermediate_judges':[2,3,4,5],'aggregators':1,'mode':'summary+PostgreSQL retrieval','summary':'generated once with DeepSeek in batches of 8 steps, reused across counts/models; coverage validated','aggregator_tools':True,'request_attempts':3,'tool_round_limit':10,'max_output_tokens':32768,'max_concurrent_requests':4,'transport':'standalone OpenRouter Chat Completions; main pool prompts and fixed parallel graph; not byte-identical to PydanticAI','scoring':'exact agent; one-based predictions vs reference mistake_step+1; failed traces incorrect','data':{p.name:sha(p) for p in DATA.glob('*.parquet')},'prompt_sources':{str(p.relative_to(ROOT)):sha(p) for p in (ROOT/'src/autojudge/meta_agents/prompts').rglob('*.py')}})
  print('prepared PostgreSQL records:',sql('SELECT count(*) FROM who_when'))
 def report(model):
  rows=[]

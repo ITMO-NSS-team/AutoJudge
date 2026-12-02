@@ -96,3 +96,11 @@ Weight/license references checked 2026-12-02:
 Temperature 0.0 is the requested controlled condition, even where model cards
 recommend a different sampling temperature. It does not guarantee bitwise
 repeatability across providers; request and response provider identities are saved.
+
+Pilot amendment: an 8192-token aggregator response exhausted the budget on
+reasoning without a final answer (Hand, three judges). Original pilot artifacts
+are retained under `pilot_failures/output-limit-8192`; the scored grid is restarted
+with **32768 max output tokens for every stage/model/count**, temperature unchanged.
+The earlier 8192 value above describes the superseded technical pilot only.
+Cached summaries are retained with corrected provenance paths. One interrupted
+in-flight request may have unreported usage; no zero-cost claim is made for it.
