@@ -166,6 +166,7 @@ def report(model):
   r['shared_summary_usd']=shared_summary
   r['cold_total_usd']=r['evaluation_usd']+shared_summary
  dump(BASE/'report.json',rows)
+ dump(BASE/('report-'+model.replace('/','__')+'.json'),rows)
  lines=['| Model | Judges | Subset | Completed | Valid | Agent % | Step % | Eval USD | Summary USD | Cold USD | Retrieval calls |','|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|']
  for r in rows:lines.append(f'| {model} | {r["judges"]} | {r["subset"]} | {r["completed"]} | {r["valid"]} | {100*r["agent_accuracy"]:.2f} | {100*r["step_accuracy"]:.2f} | {r["evaluation_usd"]:.6f} | {r["shared_summary_usd"]:.6f} | {r["cold_total_usd"]:.6f} | {r["retrieval_calls"]} |')
  (BASE/'report.md').write_text('\n'.join(lines)+'\n')

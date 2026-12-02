@@ -14,16 +14,24 @@ def main():
    try:os.kill(pid,0)
    except ProcessLookupError:break
    time.sleep(5)
- command=[sys.executable,str(BASE/'run.py'),'run']
- status(phase='pilot')
- rc=subprocess.call(command+['--limit','1'],cwd=ROOT)
- results=[json.loads(p.read_text()) for p in (BASE/'artifacts'/MODEL.replace('/','__')).glob('judges-*/*/*/result.json')]
- # Run before the full dataset, so eight records correspond to 2 pilot traces x 4 counts.
- if rc or len(results)!=8 or any(r['status']!='ok' for r in results):
-  status(phase='pilot_failed',returncode=rc,results=len(results),failures=[r for r in results if r['status']!='ok']);return 1
- status(phase='full_grid',model=MODEL,judges=[2,3,4,5],hand=58,algo=126)
- rc=subprocess.call(command,cwd=ROOT)
- subprocess.call([sys.executable,str(BASE/'run.py'),'report'],cwd=ROOT)
- status(phase='complete' if rc==0 else 'failed',returncode=rc)
- return rc
+ models=[MODEL,'z-ai/glm-5.3','qwen/qwen3.5-35b-a3b']
+ import pandas as pd
+ first={sub:str(pd.read_parquet(BASE/'data'/fname).iloc[0]['question_ID']) for sub,fname in [('hand','Hand-Crafted.parquet'),('algo','Algorithm-Generated.parquet')]}
+ for model in models:
+  command=[sys.executable,str(BASE/'run.py'),'run','--model',model]
+  status(phase='pilot',model=model)
+  rc=subprocess.call(command+['--limit','1'],cwd=ROOT)
+  results=[]
+  for n in [2,3,4,5]:
+   for sub,tid in first.items():
+    p=BASE/'artifacts'/model.replace('/','__')/f'judges-{n}'/sub/tid/'result.json'
+    if p.exists():results.append(json.loads(p.read_text()))
+  if rc or len(results)!=8 or any(r['status']!='ok' for r in results):
+   status(phase='pilot_failed',model=model,returncode=rc,results=len(results),failures=[r for r in results if r['status']!='ok']);return 1
+  status(phase='full_grid',model=model,judges=[2,3,4,5],hand=58,algo=126)
+  rc=subprocess.call(command,cwd=ROOT)
+  subprocess.call([sys.executable,str(BASE/'run.py'),'report','--model',model],cwd=ROOT)
+  if rc:status(phase='failed',model=model,returncode=rc);return rc
+ status(phase='complete',models=models)
+ return 0
 if __name__=='__main__':raise SystemExit(main())

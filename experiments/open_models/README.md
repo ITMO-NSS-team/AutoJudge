@@ -81,3 +81,9 @@ reported separately as experiment-development overhead. Trace-level concurrency
 is configurable with `--trace-concurrency`, request concurrency remains <=4.
 PostgreSQL connection is configurable via WW_PG_HOST/PORT/USER/DATABASE;
 WW_DATA_SOURCE and WW_ENV_FILE override local preparation paths.
+
+`python experiments/open_models/supervise.py` runs a resumable gated queue:
+DeepSeek, then GLM 5.3, then Qwen3.5-35B-A3B. Each model first runs one Hand
+and one Algo trace for all four counts. Only a valid eight-cell pilot starts
+its full grid. Failures stop the queue for inspection. `supervisor-status.json`
+records the current phase; per-model `report-*.json` retain separate summaries.
