@@ -87,3 +87,12 @@ DeepSeek, then GLM 5.3, then Qwen3.5-35B-A3B. Each model first runs one Hand
 and one Algo trace for all four counts. Only a valid eight-cell pilot starts
 its full grid. Failures stop the queue for inspection. `supervisor-status.json`
 records the current phase; per-model `report-*.json` retain separate summaries.
+
+Weight/license references checked 2026-12-02:
+- DeepSeek V4.1 Flash: MIT, https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash
+- Qwen3.5-35B-A3B: Apache-2.0, https://huggingface.co/Qwen/Qwen3.5-35B-A3B
+- GLM 5.3: custom glm-5.3 license, https://huggingface.co/zai-org/GLM-5.3
+  (describe this candidate as open-weight pending license review, not automatically OSI open-source).
+Temperature 0.0 is the requested controlled condition, even where model cards
+recommend a different sampling temperature. It does not guarantee bitwise
+repeatability across providers; request and response provider identities are saved.
