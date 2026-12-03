@@ -2,7 +2,7 @@
 A standalone transport avoids legacy launcher dependencies; this is not a claim
 of byte-identical execution to the PydanticAI runtime. See protocol.json.
 """
-import argparse, ast, asyncio, hashlib, json, os, subprocess, time, sys
+import argparse, ast, asyncio, hashlib, json, os, subprocess, time, sys, gzip
 from pathlib import Path
 import httpx
 import pandas as pd
@@ -59,8 +59,8 @@ class Runner:
        if response.status_code!=200:
         body=await response.aread();rec['response']={'error':body.decode(errors='replace')};response.raise_for_status()
        message={'role':'assistant','content':''};toolcalls={};data={};finish=None;events=0
-       streamfile=path/'streams'/(stamp+'.jsonl');streamfile.parent.mkdir(parents=True,exist_ok=True)
-       with streamfile.open('w') as streamlog:
+       streamfile=path/'streams'/(stamp+'.jsonl.gz');streamfile.parent.mkdir(parents=True,exist_ok=True)
+       with gzip.open(streamfile,'wt',compresslevel=3) as streamlog:
         async for line in response.aiter_lines():
          dump(pending,{'stage':stage,'started':t,'last_activity':time.time(),'state':'receiving','events':events})
          if not line.startswith('data:'):continue
@@ -111,7 +111,10 @@ class Runner:
   raise RuntimeError('tool round limit reached')
  async def trace(self,subset,row,n):
   tid=str(row['question_ID']);path=ART/self.model.replace('/','__')/f'judges-{n}'/subset/tid
-  if (path/'result.json').exists():return
+  if (path/'result.json').exists():
+   previous=json.loads((path/'result.json').read_text())
+   if previous['status']=='ok' or not RETRY_FAILED:return
+   (path/'result.json').rename(path/f'result-previous-{time.time_ns()}.json')
   path.mkdir(parents=True,exist_ok=True)
   started=time.time()
   try:
@@ -223,7 +226,8 @@ async def main(args):
    report(args.model)
  finally:await runner.client.aclose()
 if __name__=='__main__':
- ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
+ RETRY_FAILED=a.retry_failed
  if a.command=='prepare':prepare()
  elif a.command=='report':report(a.model)
  else:asyncio.run(main(a))

@@ -119,3 +119,10 @@ results are preserved as result-before-stream-v2.json before retry. See
 transport-amendment.json. Completed exploratory results from the older transport
 are retained: final comparisons must stratify transport versions or rerun with
 a uniform provider policy. The interrupted old requests may have unknown usage.
+
+User-requested completion: finish_two.py runs only DeepSeek two intermediate
+judges + aggregator on all 58 Hand/126 Algo traces. --retry-failed archives each
+previous result before a new attempt; successes are skipped. Up to four passes,
+then remaining failures are surfaced explicitly. Raw SSE logs are now losslessly
+gzip-compressed, including previous logs; malformed files from disk exhaustion
+are preserved with .corrupt suffix. Historical attempts/costs remain retained.
