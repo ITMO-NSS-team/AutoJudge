@@ -14,6 +14,8 @@ Python строит допустимые варианты ответа из тр
 
 ## Результаты по бенчмаркам
 
+[Агрегаторы Jev и DeepSeek V4.1 Flash на Who&When](results/aggregator-deepseek-2026-12-03/README.md) — парное сравнение на 50 Hand и 123 Algo с одним планом Jev-специалистов.
+
 [Агрегатор Jev против Gemini](results/aggregator-ablation-2026-12-01/README.md) — при одинаковых шести Jev-специалистах замена финального Jev-агрегатора на Gemini 2.5 Flash не улучшает точный шаг на Who&When Hand и Algo.
 
 [Who&When на саммари и исходной истории](results/who-and-when-summaries/README.md) — сравнение MetaAgent + Jev и прямого Jev на одних и тех же трассах Hand.
