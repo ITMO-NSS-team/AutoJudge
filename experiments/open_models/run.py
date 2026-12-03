@@ -96,7 +96,11 @@ class Runner:
    finally:
     pending.unlink(missing_ok=True)
  async def agent(self,path,stage,instructions,payload,subset,tid,tools=True):
-  messages=[{'role':'system','content':instructions},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}]
+  brevity='\nBe concise and finish promptly. Do not restate the task, trace, or instructions. Avoid repeated reconsideration of the same evidence. Once sufficient evidence is available, return the requested final output. Preserve the required output schema and identifiers.'
+  if stage=='pool':brevity+=' Keep each generated judge instruction under 160 words. Return only the requested JSON array.'
+  elif stage=='aggregator':brevity+=' Keep the reason under 120 words. Return only the required verdict JSON; no preamble or repeated analysis.'
+  elif stage.startswith('judge-'):brevity+=' Keep your final finding under 150 words. Cite only decisive step identifiers. Retrieve only records needed to resolve a concrete uncertainty; avoid fetching the same record twice.'
+  messages=[{'role':'system','content':instructions+brevity},{'role':'user','content':json.dumps(payload,ensure_ascii=False)}]
   for turn in range(10):
    m=await self.call(path,stage,messages,tools)
    messages.append({k:v for k,v in m.items() if k in ['role','content','tool_calls','reasoning_content','reasoning_details'] and v is not None})

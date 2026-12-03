@@ -126,3 +126,9 @@ previous result before a new attempt; successes are skipped. Up to four passes,
 then remaining failures are surfaced explicitly. Raw SSE logs are now losslessly
 gzip-compressed, including previous logs; malformed files from disk exhaustion
 are preserved with .corrupt suffix. Historical attempts/costs remain retained.
+
+Brevity prompt amendment: generated instructions <=160 words each, intermediate
+findings <=150 words, aggregator reason <=120 words. These are prompt requests,
+not output truncation. No repeated task/trace restatement; targeted retrieval.
+Existing completed exploratory results retain older prompts; actual requests
+record which instruction was used. Temperature 0 and max_tokens 1M unchanged.
