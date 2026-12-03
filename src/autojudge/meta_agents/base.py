@@ -89,5 +89,8 @@ class BaseMetaAgent(UsageTrackingMixin, ABC):
     async def _run_agent(self, prompt: str) -> Any:
         """Run agent with given prompt and return structured output."""
         result = await self.agent.run(prompt)
-        self._usage = result.usage()
+        usage = result.usage
+        # PydanticAI exposes usage as a property in newer releases and as a
+        # method in older ones; keep both supported.
+        self._usage = usage() if callable(usage) else usage
         return result.output

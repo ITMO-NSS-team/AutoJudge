@@ -327,8 +327,13 @@ async def test_resume_accepts_durable_row_with_stale_inflight_marker(
         "modes": modes,
         "inputs": runner["_input_manifest"](args),
         "source_sha256": runner["_source_hashes"](),
-        "models": {"jev_requested": args.jev_model, "meta_requested": None},
+        "models": {
+            "jev_requested": args.jev_model,
+            "meta_requested": None,
+            "aggregator_requested": None,
+        },
         "planner_prompt_version": None,
+        "aggregator_prompt_version": None,
         "runtime": runner["_resolved_runtime"](args, modes),
         "routes": runner["_route_manifest"](modes),
         "dependency_versions": runner["_dependency_versions"](),
@@ -360,3 +365,72 @@ async def test_resume_accepts_durable_row_with_stale_inflight_marker(
     total = summary["modes"]["direct"]["stages"]["total"]
     assert total["latency_complete"] is True
     assert total["total_cost_usd"] == pytest.approx(0.1)
+
+
+def test_preflight_accepts_chat_aggregator_modes_and_reports_route(tmp_path: Path) -> None:
+    cases_path, references_path, spec_path = _write_inputs(tmp_path)
+    plan_path = tmp_path / "fixed-plan.json"
+    plan_path.write_text(
+        json.dumps(
+            {
+                "specialists": [
+                    {"name": "A", "target_id": "decision", "question": "Check A."},
+                    {"name": "B", "target_id": "decision", "question": "Check B."},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    runner = _runner()
+    args = argparse.Namespace(
+        cases=cases_path,
+        references=references_path,
+        spec=spec_path,
+        limit=None,
+        case_ids_file=None,
+        allow_unmanifested_input=True,
+        primary_metric="accuracy",
+        modes=["fixed", "fixed_chat"],
+        fixed_plan=plan_path,
+        specialist_count=None,
+        max_attempts=3,
+        max_concurrent_requests=4,
+        batch_size=16,
+        meta_temperature=0.0,
+        aggregator_model="google/gemini-2.5-flash",
+        aggregator_temperature=0.0,
+    )
+
+    _, _, _, modes, fixed_plan = runner["_preflight"](args)
+    runtime = runner["_resolved_runtime"](args, modes)
+    routes = runner["_route_manifest"](modes)
+
+    assert modes == ["fixed", "fixed_chat"]
+    assert fixed_plan is not None and len(fixed_plan.specialists) == 2
+    assert runtime["aggregator"]["model"] == "google/gemini-2.5-flash"
+    assert routes["aggregator"] is not None
+
+
+def test_fixed_chat_delta_is_compared_to_fixed_on_the_same_cases() -> None:
+    spec = _spec()
+    references = {case_id: _reference(case_id) for case_id in ("one", "two")}
+    records = [
+        _record("fixed", "one", 0.0, cost=0.1, elapsed=2.0),
+        _record("fixed_chat", "one", 1.0, cost=0.2, elapsed=3.0),
+        _record("fixed", "two", 0.0, cost=0.1, elapsed=2.0),
+        _record("fixed_chat", "two", 0.0, cost=0.2, elapsed=3.0),
+    ]
+
+    summary = summarize_runs(spec, references, records, ["fixed", "fixed_chat"])
+
+    assert "delta_vs_direct" not in summary
+    delta = summary["delta_vs_fixed"]["fixed_chat"]
+    assert summary["modes"]["fixed_chat"]["completion_rate"] == pytest.approx(1.0)
+    assert delta["metrics"]["accuracy"] == pytest.approx(0.5)
+    assert delta["exact_metric_case_comparisons"]["accuracy"] == {
+        "wins": 1,
+        "losses": 0,
+        "ties": 1,
+    }
+    assert delta["total_cost_usd"] == pytest.approx(0.2)
+    assert delta["quality_gain_per_extra_usd"]["accuracy"] == pytest.approx(2.5)

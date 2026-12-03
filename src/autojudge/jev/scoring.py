@@ -335,7 +335,13 @@ def _percentile(values: Sequence[float], proportion: float) -> float:
 
 
 def _stage_summary(rows: Sequence[Mapping[str, Any]], stage_name: str) -> dict[str, Any]:
-    stages = [row["stages"][stage_name] for row in rows]
+    empty_stage = {
+        "elapsed_seconds": 0.0,
+        "cost_usd": 0.0,
+        "recorded_cost_usd": 0.0,
+        "cost_complete": True,
+    }
+    stages = [row["stages"].get(stage_name, empty_stage) for row in rows]
     times = [float(stage["elapsed_seconds"]) for stage in stages]
     costs = [stage.get("cost_usd") for stage in stages]
     recorded = [
@@ -529,9 +535,12 @@ def summarize_runs(
             status: sum(row.get("status") == status for row in mode_rows)
             for status in ("ok", "partial", "error")
         }
+        stage_names = ["planner", "judge"]
+        if any("aggregator" in row["stages"] for row in mode_rows):
+            stage_names.append("aggregator")
+        stage_names.append("total")
         stages = {
-            name: _stage_summary(mode_rows, name)
-            for name in ("planner", "judge", "total")
+            name: _stage_summary(mode_rows, name) for name in stage_names
         }
         if mode in untracked:
             # An interrupted pair may have spent time and money before its
@@ -583,15 +592,22 @@ def summarize_runs(
             for mode in modes
             if mode != "direct"
         }
-    if "fixed" in by_mode and "adaptive" in by_mode:
-        summary["delta_vs_fixed"] = {
-            "adaptive": _paired_delta(
-                spec,
-                by_mode,
-                summary["modes"],
-                arm_name="adaptive",
-                baseline_name="fixed",
-                case_ids=case_ids,
-            )
-        }
+    if "fixed" in by_mode:
+        comparisons = [
+            mode
+            for mode in ("adaptive", "fixed_chat", "adaptive_chat")
+            if mode in by_mode
+        ]
+        if comparisons:
+            summary["delta_vs_fixed"] = {
+                mode: _paired_delta(
+                    spec,
+                    by_mode,
+                    summary["modes"],
+                    arm_name=mode,
+                    baseline_name="fixed",
+                    case_ids=case_ids,
+                )
+                for mode in comparisons
+            }
     return summary
