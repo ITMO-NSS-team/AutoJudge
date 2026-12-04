@@ -1,6 +1,6 @@
 """Prepare metrics for a verified native Sheets update; does not claim to sync."""
 from pathlib import Path
-import json,time,collections
+import json,time,collections,hashlib
 BASE=Path(__file__).resolve().parent
 CONFIG=[('deepseek/deepseek-v4.1-flash','artifacts','reasoning enabled'),('deepseek/deepseek-v4.1-flash','artifacts-no-reasoning','reasoning disabled'),('qwen/qwen3.8-27b','artifacts','reasoning enabled'),('openai/gpt-oss-120b','artifacts-gptoss-low','reasoning low'),('z-ai/glm-5.3-flash','artifacts-glm53-flash-low','reasoning low'),('z-ai/glm-5.4','artifacts-glm54-low','reasoning low'),('z-ai/glm-5.3','artifacts','reasoning; Z.ai resume'),('qwen/qwen3.6-35b-a3b','artifacts-qwen36-fast','reasoning disabled')]
 rows=[]
@@ -10,21 +10,23 @@ for model,artifact,mode in CONFIG:
   results=[]
   for p in (root/sub).glob('*/result.json'):
    try:r=json.loads(p.read_text())
-   except ValueError:continue
+   except (ValueError,OSError):continue
    if r['status']=='ok':results.append(r)
   valid=len(results);coverage.append(f'{sub}:{valid}/{n}');metrics.extend([sum(r['prediction']['agent']==r['reference']['agent'] for r in results)/valid if valid else 'TBD',sum(r['prediction']['step']==r['reference']['step'] for r in results)/valid if valid else 'TBD'])
  for p in root.glob('**/calls/*.json'):
   try:r=json.loads(p.read_text())
-  except ValueError:continue
+  except (ValueError,OSError):continue
   if r['stage'].startswith('summary'):continue
   u=r.get('response',{}).get('usage',{});cost+=u.get('cost',0) or 0;inp+=u.get('prompt_tokens',0);out+=u.get('completion_tokens',0);unknown+=not bool(u) or u.get('cost') is None
   if 'started' in r:starts.append(r['started']);ends.append(r['started']+r.get('seconds',0))
  for p in root.glob('**/langfuse-receipt.json'):
-  try:lf+=bool(json.loads(p.read_text()).get('verified'))
-  except ValueError:pass
+  try:
+   receipt=json.loads(p.read_text());result=json.loads((p.parent/'result.json').read_text())
+   lf+=bool(receipt.get('verified')) and receipt.get('fingerprint')==hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
+  except (ValueError,OSError):pass
  complete=coverage==['hand:58/58','algo:126/126']
  notes=('Завершён' if complete else 'Незавершён; метрики по валидным')+'; '+', '.join(coverage)+f'; {mode}; t=0; без summaries, retries учтены; missing usage={unknown}; recorded cost неполный; verified LF={lf}. LF retrospective для старых попыток.'
- row=['Who&When Hand + Algo','ws icml; retrospective export' if lf else 'Локальные артефакты','trace name: autojudge-ww-evaluation' if lf else '—','02–04.12.2026' if model.startswith('deepseek') and artifact=='artifacts' else '04.12.2026','Codex','summary + DB; per-trace; 2 judges + aggregator',model,model,model,'agent, step, reason',*metrics,cost,cost/184,(max(ends)-min(starts))/86400 if complete and starts else 'Не завершён',notes,inp,out]
+ row=['Who&When Hand + Algo','ws icml; retrospective export' if lf else 'Локальные артефакты','trace name: autojudge-ww-evaluation' if lf else '—','02–04.12.2026' if model.startswith('deepseek') and artifact=='artifacts' else '04.12.2026','Codex','summary + DB; per-trace; 2 judges + aggregator',model,model,model,'agent, step, reason',*metrics,cost,cost/184,(max(ends)-min(starts))/86400 if complete and starts else ('В работе' if model=='z-ai/glm-5.3' else 'Не завершён'),notes,inp,out]
  rows.append(row)
 # Explicitly label the three historical size pilots; never mix with full benchmarks.
 for n in [3,4,5]:
