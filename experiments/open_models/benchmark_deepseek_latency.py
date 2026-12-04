@@ -20,12 +20,14 @@ async def main():
    if not summary.exists():raise RuntimeError('Missing prepared summary: '+tid)
    selected.append((subset,row,{'subset':subset,'trace_id':tid,'steps':int(row['step_count']),'length_quantile':quantile,'summary_sha256':hashlib.sha256(summary.read_bytes()).hexdigest()}))
  save(TAG+'-protocol.json',{'model':run.MODEL,'endpoint':os.environ['WW_API_ENDPOINT'],'temperature':0,'reasoning':True,'max_tokens':1000000,'intermediate_judges':2,'aggregators':1,'trace_concurrency':1,'judge_concurrency':'parallel','summarization':'excluded; frozen summaries required','latency':'result.seconds: start evaluation to final verdict, includes retries/DB/pool generation; LF read-back separate','selection':'five length quantiles per split, independent of labels/predictions','cases':[x[2] for x in selected]})
+ old_file=BASE/(TAG+'-report.json')
+ old_cases=json.loads(old_file.read_text()).get('cases',[]) if old_file.exists() else []
  runner=run.Runner(key,run.MODEL);results=[]
  try:
   for subset,row,meta in selected:
    save(TAG+'-status.json',{'phase':'running','done':len(results),'total':10,'current':meta,'started':time.time()})
    prior_report=BASE/(TAG+'-report.json')
-   prior_cases=json.loads(prior_report.read_text()).get('cases',[]) if prior_report.exists() else []
+   prior_cases=old_cases
    prior=next((x for x in prior_cases if x['trace_id']==meta['trace_id'] and x['subset']==subset and x['status']=='ok'),None)
    t=time.perf_counter();await runner.trace(subset,row,2);wall=time.perf_counter()-t
    path=run.ART/run.MODEL.replace('/','__')/'judges-2'/subset/meta['trace_id']
@@ -37,7 +39,7 @@ async def main():
    summary={}
    for sub in ['hand','algo']:
     vals=[r['evaluation_seconds'] for r in results if r['subset']==sub]
-    if vals:summary[sub]={'n':len(vals),'valid':sum(r['status']=='ok' for r in results if r['subset']==sub),'mean_seconds':statistics.mean(vals),'median_seconds':statistics.median(vals),'min_seconds':min(vals),'max_seconds':max(vals)}
+    if vals:summary[sub]={'n':len(vals),'valid':sum(r['status']=='ok' for r in results if r['subset']==sub),'mean_seconds':statistics.mean(vals),'median_seconds':statistics.median(vals),'min_seconds':min(vals),'max_seconds':max(vals),'mean_seconds_including_failed_attempts':statistics.mean(r['evaluation_seconds']+r.get('previous_failed_attempt_seconds',0) for r in results if r['subset']==sub)}
    save(TAG+'-report.json',{'cases':results,'summary':summary})
   save(TAG+'-status.json',{'phase':'complete','done':len(results),'total':10,'summary':summary})
  finally:await runner.client.aclose()
