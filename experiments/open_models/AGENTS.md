@@ -78,3 +78,15 @@ Completion watcher was replaced by authenticated functions.exec cell144 after
 adding stage columns. It uses tracker_sync_snapshot.py, validates live28 headers,
 checks all written metric/cost values and updates C notes when every retained
 trace has a server-verified unique tag. Still bound to live tool-session lifetime.
+
+TRAIL GLM Flash: trail_flash.py prepares audited existing summaries from
+codegen-agent-eval/traces/summaries/TRAIL (117 GAIA+31 SWE). Main TRAIL schema and
+taxonomy,2 judges+aggregator,per-trace,reasoning low,t0,max_tokens65536. Isolated
+PostgreSQL trail table supports original span IDs and summary step IDs. All4240
+summary IDs map to source spans. Labels/reference patches redacted recursively.
+Pilots2GAIA+1SWE plus forced DB tool smoke and Langfuse tag read-back gate full run.
+Tmux autojudge-trail-glmflash. Status/protocol prefix trail-glm53-flash-low-judges-2.
+Tracker tab TRAIL sheetId1 A2:AC4; trail_tracker.py computes split metrics using
+upstream TRAIL calculate_metrics,category weighted F1 and score correlation.
+Publish stage costs excluding cached summaries and preflight,keep missing prices
+explicit. Completion sync requires live connector and native read-back.
