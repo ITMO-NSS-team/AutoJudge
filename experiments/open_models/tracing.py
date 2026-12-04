@@ -1,5 +1,5 @@
 """Mandatory Langfuse export with server-side read-back receipts."""
-import asyncio,hashlib,json,os,time
+import asyncio,hashlib,json,os,time,fcntl
 from pathlib import Path
 import httpx
 from dotenv import dotenv_values
@@ -16,6 +16,14 @@ class VerifiedTracing:
   r=httpx.get(self.host+'/api/public/projects',auth=(self.public,self.secret),timeout=30);r.raise_for_status()
   self.project=r.json()['data'][0]
  async def publish(self,path,result,model,retrospective=True):
+  path.mkdir(parents=True,exist_ok=True)
+  with (path/'langfuse-export.lock').open('a') as lock:
+   while True:
+    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+    except BlockingIOError:await asyncio.sleep(0.1)
+   try:return await self._publish_locked(path,result,model,retrospective)
+   finally:fcntl.flock(lock,fcntl.LOCK_UN)
+ async def _publish_locked(self,path,result,model,retrospective=True):
   receipt=path/'langfuse-receipt.json'
   fingerprint=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
   if receipt.exists():

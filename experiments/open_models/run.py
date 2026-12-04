@@ -232,7 +232,7 @@ def report(model):
    if not results:continue
    calls=[json.loads(p.read_text()) for p in folder.glob('*/calls/*.json')];us=[x.get('response',{}).get('usage',{}) for x in calls]
    ok=[r for r in results if r['status']=='ok'];total=len(results)
-   rows.append({'model':model,'judges':n,'subset':sub,'completed':total,'valid':len(ok),'agent_accuracy':sum(r['prediction']['agent']==r['reference']['agent'] for r in ok)/total,'step_accuracy':sum(r['prediction']['step']==r['reference']['step'] for r in ok)/total,'recorded_usd':sum(u.get('cost',0) or 0 for u in us),'input_tokens':sum(u.get('prompt_tokens',0) for u in us),'output_tokens':sum(u.get('completion_tokens',0) for u in us),'retrieval_calls':len(list(folder.glob('*/retrieval/*.json'))),'unknown_usage_attempts':sum(not bool(u) for u in us)})
+   rows.append({'model':model,'judges':n,'subset':sub,'completed':total,'valid':len(ok),'agent_accuracy':sum(r['prediction']['agent']==r['reference']['agent'] for r in ok)/total,'step_accuracy':sum(r['prediction']['step']==r['reference']['step'] for r in ok)/total,'recorded_usd':sum(u.get('cost',0) or 0 for u in us),'input_tokens':sum(u.get('prompt_tokens',0) for u in us),'output_tokens':sum(u.get('completion_tokens',0) for u in us),'retrieval_calls':len(list(folder.glob('*/retrieval/*.json'))),'unknown_usage_attempts':sum(not bool(u) for u in us),'unknown_cost_attempts':sum(u.get('cost') is None for u in us)})
  # Reconcile shared summary preparation so judge counts have comparable totals.
  for r in rows:
   folder=ART/model.replace('/','__')/f'judges-{r["judges"]}'/r['subset']
