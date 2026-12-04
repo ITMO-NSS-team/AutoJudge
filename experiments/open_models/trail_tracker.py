@@ -36,7 +36,7 @@ def snapshot():
    else:rho='Undefined (constant scores)'
   complete=valid==total and verified==total;st='Завершён' if complete else status['phase'];bc=breakdown(ROOT/sub);note=f'Coverage {valid}/{total}; LF verified tags+fingerprint {verified}/{total}. Missing cost calls={missing}. Frozen existing Gemini-named summaries; preparation price unknown, reused inputs. Category F1 over observed results; failed outputs empty; location/joint failures zero; Pearson valid score pairs n={len(scorepairs)}. Interim metrics until complete. Scorer sha256={hashlib.sha256(scorer.read_bytes()).hexdigest()[:12]}'
   row=[f'TRAIL {sub}',(project or 'Pending server verification'),RUN_ID,'04.12.2026',MODEL,0,'low',2,1,'summary+DB','per-trace',st,valid,total,f1,loc/total if ys else 'TBD',joint/total if ys else 'TBD',rho,cost if starts else 'TBD',cost/total if starts else 'TBD',(max(ends)-min(starts))/86400 if starts else 'TBD',seconds/86400,*bc['values'][:3],inp,out,'Неизвестно (готовые summaries)',note]
-  rows.append(row);details.append({'subset':sub,'valid':valid,'expected':total,'verified':verified,'complete':complete})
+  rows.append(row);details.append({'subset':sub,'valid':valid,'expected':total,'verified':verified,'complete':complete,'destination_tab':'TRAIL' if complete else 'Тестовые и неполные'})
  return {'headers':HEADERS,'rows':rows,'details':details,'phase':status['phase'],'run_id':RUN_ID}
 if __name__=='__main__':
  import sys

@@ -94,3 +94,17 @@ TRAIL authenticated Sheets watcher: functions.exec cell181. Writes+reads back
 29 columns A:AC, updates progress and each completed split, verifies live headers
 and stable run identity. Bound to tool-session lifetime; trail-sheet-sync-status.json
 records last verified write. Pilot schema amendment and prior costs are retained.
+
+2026-12-04 user layout override: main tabs contain ONLY complete runs/splits.
+New tab «Тестовые и неполные», sheetId2: WW header row2, four pilot/timing rows3:6;
+TRAIL header row10, partial split slots11:12. Completed WW ablations now rows11:13
+after removing old rows11:14. User added Num judges in WW columnG; WW now29cols.
+Never write using historical row indexes. Match run tag plus dataset/split and
+live headers. Cells144/181 watchers stopped before migration; do not resume them.
+TRAIL sync must write partials only to test block; on each split completion verify
+main TRAIL row, then clear its partial row. Completed GAIA may appear on main while
+SWE is still in test block. Native copies/read-back preserve values/notes/formats.
+Routed TRAIL connector watcher is now cell195, replacing cell181. Reads metadata
+and both live headers before each pass; selects rows by split+run ID, writes and
+verifies destination before clearing a completed split's partial row. Completion
+promotes to main TRAIL; partially completed split stays in test sheet. Session-bound.

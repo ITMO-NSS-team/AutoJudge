@@ -45,6 +45,6 @@ def breakdown(root):
  if groups['other']['calls']:note+='; other evaluation USD='+str(groups['other']['recorded_usd'])
  return {'stages':dict(st),'groups':groups,'values':vals+[note]}
 def snapshot():
- return [{'sheet_row':i+3,'source':str(BASE/a/m/f'judges-{n}'),**identity(BASE/a/m/f'judges-{n}'),**breakdown(BASE/a/m/f'judges-{n}')} for i,(a,m,n) in enumerate(CONFIG)]
+ return [{'suggested_tab':('Тестовые и неполные' if 8<=i<=11 else 'WW'),'source':str(BASE/a/m/f'judges-{n}'),**identity(BASE/a/m/f'judges-{n}'),**breakdown(BASE/a/m/f'judges-{n}')} for i,(a,m,n) in enumerate(CONFIG)]
 if __name__=='__main__':
  out={'headers':HEADERS,'runs':snapshot()};(BASE/'stage-cost-breakdown.json').write_text(json.dumps(out,indent=2));print(json.dumps(out))

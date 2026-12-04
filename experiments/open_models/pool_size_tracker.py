@@ -5,6 +5,7 @@ from run_accounting import identity,breakdown,HEADERS as COST_HEADERS
 BASE=Path(__file__).resolve().parent
 SYNC=BASE/'pool-size-sheet-sync-status.json'
 HEADERS=['датасет','Langfuse проект','Langfuse теги','Дата','Автор','пайплайн','llm: Meta','llm: judges','llm: aggregator','schema','Agent Accuracy','Step Accuracy','Agent Accuracy','Step Accuracy','Total cost $','Cost per trace $','Time (весь прогон)','Комментарии','Токены input','Токены output','Hand Joint Accuracy','Algo Joint Accuracy','HTTP time (Σ, по логам)']
+HEADERS.insert(6,'Num judges')
 HEADERS += COST_HEADERS
 def snapshot(n):
  tag=f'glm53-flash-low-judges-{n}';model='z-ai/glm-5.3-flash';root=BASE/('artifacts-'+tag)/model.replace('/','__')/f'judges-{n}'
@@ -32,6 +33,7 @@ def snapshot(n):
  note=f'{"Завершён" if complete else status["phase"]}; Hand{coverage[0]}/58 Algo{coverage[1]}/126; verified LF={verified}; verified ICDE tags={tagged}; reasoning low; t=0; max_tokens65536; retries учтены; без summaries; missing cost={unknown}. Time=wall; HTTP time=Σ HTTP seconds, не latency.'
  run_id=identity(root)['run_id']
  row=['Who&When Hand + Algo','ws icml (legacy storage; ICDE run)',run_id,'04.12.2026','Codex',f'summary+DB;per-trace;{n} judges+aggregator',model,model,model,'agent, step, reason',*metrics,cost,cost/184,(max(ends)-min(starts))/86400 if complete and starts else 'В работе',note,inp,out,*joint,seconds/86400]
+ row.insert(6,n)
  row += breakdown(root)['values']
  return {'n':n,'run_id':run_id,'tag':tag,'complete':complete,'phase':status['phase'],'coverage':coverage,'verified':verified,'tagged':tagged,'row':row}
 if __name__=='__main__':
