@@ -40,3 +40,12 @@ after connector recovery. Re-read live headers before future synchronization. Sk
 /home/alina/.codex/skills/autojudge-experiments/SKILL.md.
 PR publication status: pr-publication-status.json. Do not claim a PR exists
 without its returned URL. User confirmed Global on 2026-12-04; OpenCode Go smoke and Langfuse read-back succeeded. Resume Go is authorized. Do not substitute another provider silently.
+
+User requested Joint per split and pure request time. joint_api_time.py computes
+values for main series, pilots and timing sample. Pending connector write:
+pending-joint-time-update.json, proposed U:W; these columns are NOT confirmed
+created. Re-read headers/row order before applying. Joint is agent AND step
+correct. Request time is retained HTTP seconds summed across attempts, excluding
+summary and inter-run pauses; include retries/timeouts and explain parallel sums.
+Old recorded durations can include semaphore waits; do not claim perfect
+latency measurement. For actual per-trace latency use the fresh 5+5 report.
