@@ -1,0 +1,42 @@
+# Experiment tracking
+
+The user explicitly authorized updating this Google Sheet after every evaluation
+run completes, and updating DeepSeek series immediately:
+https://docs.google.com/spreadsheets/d/1jWXFDv6ibrJKOtpyKkrcg-KFDa9iKHLO6m7GqnQPUZs/edit
+
+Use the google-drive:google-sheets skill and connector. Read live metadata and
+cells before updates. Target tab WW, sheetId 0. Headers in row 2, A:S.
+DeepSeek reasoning currently row 3 (partial Hand); no-reasoning row 4 (complete).
+Re-read rows before identifying/updating or adding rows, since the user may edit.
+Do not duplicate completed runs. Fill one row per model/settings run spanning
+Hand and Algo. Update row 3 once the final Hand trace succeeds.
+
+Metrics: exact agent and exact step, reference mistake_step+1, disclose denominator
+and incomplete coverage. Costs and tokens exclude stage summary*. Include retained
+attempts/retries and record missing usage explicitly; never represent recorded
+partial costs as a verified full invoice. Cost per trace uses 184 planned traces;
+explain this and incomplete accounting in notes. Local artifacts are not Langfuse:
+do not invent a Langfuse project/tag. Preserve live sheet layout and formulas.
+
+Google connector tools are available to the assistant during active turns only.
+Background evaluation Python processes do not have Google OAuth access. Do not
+claim background auto-sync is installed unless a working authenticated mechanism
+has actually been configured and verified. At every experiment-status turn, check
+for newly completed runs and update the sheet before reporting their completion.
+
+Sheet layout changed by user: Time added at Q (column 17), comments shifted to R,
+input tokens S, output tokens T. Re-read headers before every write, never assume
+old A:S mapping. Time is total wall-clock elapsed time of evaluation of the full
+Hand+Algo series, not mean latency per trace. For shared-summary runs, use first
+evaluation request through final evaluation response, including retries; disclose
+long pauses/restarts. Display numeric duration as [h]:mm:ss. Running series: "В работе".
+DeepSeek no-reasoning Q4 = 1701.772525 seconds (00:28:22); reasoning Q3 pending.
+
+2026-12-04: user requires tracing for every evaluation. Use tracing.py; receipts
+must be read-back verified. Existing artifacts are being retrospectively exported.
+Complete spreadsheet snapshot: pending-sheet-update.json (11 conditions,
+including explicitly labelled 3/4/5-judge technical pilots). Synced to WW!A3:T13
+after connector recovery. Re-read live headers before future synchronization. Skill:
+/home/alina/.codex/skills/autojudge-experiments/SKILL.md.
+PR publication status: pr-publication-status.json. Do not claim a PR exists
+without its returned URL. User confirmed Global on 2026-12-04; OpenCode Go smoke and Langfuse read-back succeeded. Resume Go is authorized. Do not substitute another provider silently.

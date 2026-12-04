@@ -1,0 +1,163 @@
+# Open-model reproducibility: Who&When summary + PostgreSQL retrieval
+
+Branch: `experiment/open-model-reproducibility`, based on main `2aa0074`.
+
+Models: begin with `deepseek/deepseek-v4.1-flash`; next candidates
+`z-ai/glm-5.3`, `qwen/qwen3.5-35b-a3b`. Availability/pricing and supported
+parameters are saved in `models.json` from the live OpenRouter catalogue.
+Model/provider response identities are retained for every request. Catalogue
+availability is not proof of open-source licensing; check weights/licenses
+before describing a final result as fully open-source.
+
+## Protocol
+
+- 58 Hand and 126 Algo traces from pinned parquet bytes (hashes in protocol.json).
+- Hand is development data. Algo overlaps with Hand; no untouched-holdout claim.
+- Exactly 2, then 3, 4, 5 intermediate judges **plus one aggregator**.
+- Temperature 0.0 for summaries, pool generation, judges and aggregation.
+- Same selected model for preparation, judges and aggregator. Summaries are
+  generated once with initial DeepSeek, validated for complete step coverage,
+  persisted, and shared across counts and later candidate models.
+- Summary generation sees original steps; judge/pool inputs contain summaries,
+  not raw steps or reference labels. Original records are retrieved from a
+  dedicated local PostgreSQL cluster, isolated from the user's database.
+- Tool access restricted to current subset/trace, including aggregator. Retrieval
+  requests/results saved. No silent `agent_error` fallback.
+- Main's pool template, taxonomy, output contract and tool examples are reused.
+  Transport is a standalone, auditable OpenRouter runner, **not byte-identical
+  to the legacy PydanticAI executor**. No previous score is a matched baseline
+  for this transport without a rerun.
+- Up to 3 HTTP attempts, 10 tool rounds, 8192 output tokens per request;
+  concurrency <=4. Invalid pool counts/verdicts fail explicitly, no silent trim.
+- Failure retained as incorrect. Exact agent names; one-based predictions versus
+  zero-based reference +1. Missing/invalid steps fail validation.
+- All requests/responses, usage, provider, wall time, prompts, pools, intermediate
+  findings and final output saved. No authorization headers/API key saved.
+- Reported cost is recorded API usage; missing-usage attempts counted explicitly.
+  Summary calls are charged at their original execution point (typically n=2),
+  so raw per-count totals are **not** directly comparable end-to-end costs.
+  Reconcile shared summary costs separately before publication.
+
+## Reproduce
+
+Install `requirements.txt` into an environment; PostgreSQL client/server required.
+Initialize a dedicated cluster with local trust restricted to loopback:
+
+```bash
+/usr/lib/postgresql/14/bin/initdb -D /tmp/autojudge-open-models-pg -A trust -U alina
+/usr/lib/postgresql/14/bin/pg_ctl -D /tmp/autojudge-open-models-pg \
+  -l /tmp/autojudge-open-models-pg.log \
+  -o '-p 55439 -k /tmp -h 127.0.0.1' start
+python experiments/open_models/run.py prepare
+python experiments/open_models/run.py run --limit 1 --judges 2
+python experiments/open_models/run.py run
+python experiments/open_models/run.py report
+```
+
+`prepare` currently copies the frozen parquet snapshot from the existing local
+artifact at `/home/alina/Desktop/AutoJudge/artifacts/iclr-table3-worktree/rebuttal/fixed_pool_comparison/data`.
+For another machine, supply the identical dataset files at `data/` and adjust
+this source path. Data acquisition revision from the retained experiment:
+`59b9fcba1aaed7bbf206b5f4d3c68b8face2f49c` (Kevin355/Who_and_When).
+API key comes from OPENROUTER_API_KEY or the original workspace .env; no key
+is copied into the worktree. For another machine export OPENROUTER_API_KEY.
+
+Successful/failed `result.json` files are both resumed without another paid
+attempt. Technical pilot failures must be archived separately before a deliberate
+retry. A `--limit` run is a technical pilot, not a benchmark score.
+
+## Core repair
+
+`src/autojudge/db/db_tools.py` now honors the requested allowlisted table,
+uses quoted identifiers and parameterized state IDs, closes connections on all
+paths, and returns an explicit miss rather than falling back to another dataset.
+The experiment runner additionally scopes lookup by subset and trace, preventing
+cross-split collisions in shared question IDs.
+
+The report additionally separates evaluation cost, shared cached summary cost,
+and cold total (evaluation + the same summaries charged once per condition).
+Technical pilot truncation cost remains outside benchmark costs and must be
+reported separately as experiment-development overhead. Trace-level concurrency
+is configurable with `--trace-concurrency`, request concurrency remains <=4.
+PostgreSQL connection is configurable via WW_PG_HOST/PORT/USER/DATABASE;
+WW_DATA_SOURCE and WW_ENV_FILE override local preparation paths.
+
+`python experiments/open_models/supervise.py` runs a resumable gated queue:
+DeepSeek, then GLM 5.3, then Qwen3.5-35B-A3B. Each model first runs one Hand
+and one Algo trace for all four counts. Only a valid eight-cell pilot starts
+its full grid. Failures stop the queue for inspection. `supervisor-status.json`
+records the current phase; per-model `report-*.json` retain separate summaries.
+
+Weight/license references checked 2026-12-02:
+- DeepSeek V4.1 Flash: MIT, https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash
+- Qwen3.5-35B-A3B: Apache-2.0, https://huggingface.co/Qwen/Qwen3.5-35B-A3B
+- GLM 5.3: custom glm-5.3 license, https://huggingface.co/zai-org/GLM-5.3
+  (describe this candidate as open-weight pending license review, not automatically OSI open-source).
+Temperature 0.0 is the requested controlled condition, even where model cards
+recommend a different sampling temperature. It does not guarantee bitwise
+repeatability across providers; request and response provider identities are saved.
+
+Pilot amendment: an 8192-token aggregator response exhausted the budget on
+reasoning without a final answer (Hand, three judges). Original pilot artifacts
+are retained under `pilot_failures/output-limit-8192`; the scored grid is restarted
+with **32768 max output tokens for every stage/model/count**, temperature unchanged.
+The earlier 8192 value above describes the superseded technical pilot only.
+Cached summaries are retained with corrected provenance paths. One interrupted
+in-flight request may have unreported usage; no zero-cost claim is made for it.
+
+Current amendment: at the user’s request, max_tokens is **1,000,000 per call**,
+with a 1800-second HTTP timeout. Temperature remains 0.0. The complete 32768-token
+pilot is archived under pilot_failures/output-limit-32768. The eight-cell pilot
+is restarted before any full grid; provider output-limit rejections are explicit,
+with no silent reduction of the requested budget.
+
+Transport v2 repair: streaming SSE with raw event logs and per-request pending
+status; 120-second read inactivity timeout, 1800-second overall cap. Relace is
+excluded after two reasoning-only responses with finish_reason=stop. Empty
+responses are now retried within the three-attempt policy. Failed pre-repair
+results are preserved as result-before-stream-v2.json before retry. See
+transport-amendment.json. Completed exploratory results from the older transport
+are retained: final comparisons must stratify transport versions or rerun with
+a uniform provider policy. The interrupted old requests may have unknown usage.
+
+User-requested completion: finish_two.py runs only DeepSeek two intermediate
+judges + aggregator on all 58 Hand/126 Algo traces. --retry-failed archives each
+previous result before a new attempt; successes are skipped. Up to four passes,
+then remaining failures are surfaced explicitly. Raw SSE logs are now losslessly
+gzip-compressed, including previous logs; malformed files from disk exhaustion
+are preserved with .corrupt suffix. Historical attempts/costs remain retained.
+
+Brevity prompt amendment: generated instructions <=160 words each, intermediate
+findings <=150 words, aggregator reason <=120 words. These are prompt requests,
+not output truncation. No repeated task/trace restatement; targeted retrieval.
+Existing completed exploratory results retain older prompts; actual requests
+record which instruction was used. Temperature 0 and max_tokens 1M unchanged.
+
+Fast-model series (three-trace gate): launch_fast.py runs GPT-OSS-120B with
+reasoning effort low, Qwen3.6-35B-A3B with reasoning disabled, and GLM-5.3-Flash
+with reasoning effort low. Each uses first two Hand and first Algo traces before
+full 58+126 evaluation. Each has its own tmux session, status and artifact root.
+Output budget 65536 per call, temperature 0, frozen summaries and two judges plus
+aggregator. Initial Qwen/GLM pilots exposed invalid pool JSON; these attempts
+are retained, and their restarted pilots use a strict JSON-schema pool envelope
+{"judges": [...]}. GPT-OSS uses the original array protocol. Account for this
+formatting difference in comparisons. No external labels enter model prompts.
+
+Results tracker: Google Sheet AutoJudge26_27_ICDE_ACL, tab WW:
+https://docs.google.com/spreadsheets/d/1jWXFDv6ibrJKOtpyKkrcg-KFDa9iKHLO6m7GqnQPUZs/edit
+User authorized updates after each completed run. See AGENTS.md for the exact
+columns/accounting policy. Current DeepSeek rows: 3 reasoning (partial), 4 disabled
+(complete). Google connector updates require an active assistant turn; background
+Python has no authenticated Google write connection.
+
+Mandatory Langfuse tracing repair: the standalone transport previously only kept
+local logs. tracing.py now exports a root with every retained generation, usage,
+request/response and tool event after each trace, flushes and verifies the root
+output and observation counts using the public read API. A verified receipt is
+required; export/read-back errors stop the runner rather than marking telemetry
+as successful. Existing artifacts are backfilled with retrospective=true. Their
+execution timestamps remain metadata; backfill does not pretend to be live history.
+The credentialed project is read from existing environment configuration. Provider
+keys live outside Git under ~/.config/autojudge/provider-keys.env, mode 0600.
+Z.ai Coding Plan and OpenCode Go endpoint changes are recorded per API attempt.
+Subscriptions without provider cost are unknown monetary cost, not zero dollars.
