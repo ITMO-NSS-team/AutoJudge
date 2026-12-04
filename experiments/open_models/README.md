@@ -142,3 +142,10 @@ aggregator. Initial Qwen/GLM pilots exposed invalid pool JSON; these attempts
 are retained, and their restarted pilots use a strict JSON-schema pool envelope
 {"judges": [...]}. GPT-OSS uses the original array protocol. Account for this
 formatting difference in comparisons. No external labels enter model prompts.
+
+Results tracker: Google Sheet AutoJudge26_27_ICDE_ACL, tab WW:
+https://docs.google.com/spreadsheets/d/1jWXFDv6ibrJKOtpyKkrcg-KFDa9iKHLO6m7GqnQPUZs/edit
+User authorized updates after each completed run. See AGENTS.md for the exact
+columns/accounting policy. Current DeepSeek rows: 3 reasoning (partial), 4 disabled
+(complete). Google connector updates require an active assistant turn; background
+Python has no authenticated Google write connection.

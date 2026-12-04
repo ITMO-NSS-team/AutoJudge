@@ -1,0 +1,25 @@
+# Experiment tracking
+
+The user explicitly authorized updating this Google Sheet after every evaluation
+run completes, and updating DeepSeek series immediately:
+https://docs.google.com/spreadsheets/d/1jWXFDv6ibrJKOtpyKkrcg-KFDa9iKHLO6m7GqnQPUZs/edit
+
+Use the google-drive:google-sheets skill and connector. Read live metadata and
+cells before updates. Target tab WW, sheetId 0. Headers in row 2, A:S.
+DeepSeek reasoning currently row 3 (partial Hand); no-reasoning row 4 (complete).
+Re-read rows before identifying/updating or adding rows, since the user may edit.
+Do not duplicate completed runs. Fill one row per model/settings run spanning
+Hand and Algo. Update row 3 once the final Hand trace succeeds.
+
+Metrics: exact agent and exact step, reference mistake_step+1, disclose denominator
+and incomplete coverage. Costs and tokens exclude stage summary*. Include retained
+attempts/retries and record missing usage explicitly; never represent recorded
+partial costs as a verified full invoice. Cost per trace uses 184 planned traces;
+explain this and incomplete accounting in notes. Local artifacts are not Langfuse:
+do not invent a Langfuse project/tag. Preserve live sheet layout and formulas.
+
+Google connector tools are available to the assistant during active turns only.
+Background evaluation Python processes do not have Google OAuth access. Do not
+claim background auto-sync is installed unless a working authenticated mechanism
+has actually been configured and verified. At every experiment-status turn, check
+for newly completed runs and update the sheet before reporting their completion.
