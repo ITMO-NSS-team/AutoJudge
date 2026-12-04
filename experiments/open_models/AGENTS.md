@@ -31,3 +31,12 @@ Hand+Algo series, not mean latency per trace. For shared-summary runs, use first
 evaluation request through final evaluation response, including retries; disclose
 long pauses/restarts. Display numeric duration as [h]:mm:ss. Running series: "В работе".
 DeepSeek no-reasoning Q4 = 1701.772525 seconds (00:28:22); reasoning Q3 pending.
+
+2026-12-04: user requires tracing for every evaluation. Use tracing.py; receipts
+must be read-back verified. Existing artifacts are being retrospectively exported.
+Complete spreadsheet snapshot: pending-sheet-update.json (11 conditions,
+including explicitly labelled 3/4/5-judge technical pilots). Synced to WW!A3:T13
+after connector recovery. Re-read live headers before future synchronization. Skill:
+/home/alina/.codex/skills/autojudge-experiments/SKILL.md.
+PR publication status: pr-publication-status.json. Do not claim a PR exists
+without its returned URL. User confirmed Global on 2026-12-04; OpenCode Go smoke and Langfuse read-back succeeded. Resume Go is authorized. Do not substitute another provider silently.

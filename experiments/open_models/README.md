@@ -149,3 +149,15 @@ User authorized updates after each completed run. See AGENTS.md for the exact
 columns/accounting policy. Current DeepSeek rows: 3 reasoning (partial), 4 disabled
 (complete). Google connector updates require an active assistant turn; background
 Python has no authenticated Google write connection.
+
+Mandatory Langfuse tracing repair: the standalone transport previously only kept
+local logs. tracing.py now exports a root with every retained generation, usage,
+request/response and tool event after each trace, flushes and verifies the root
+output and observation counts using the public read API. A verified receipt is
+required; export/read-back errors stop the runner rather than marking telemetry
+as successful. Existing artifacts are backfilled with retrospective=true. Their
+execution timestamps remain metadata; backfill does not pretend to be live history.
+The credentialed project is read from existing environment configuration. Provider
+keys live outside Git under ~/.config/autojudge/provider-keys.env, mode 0600.
+Z.ai Coding Plan and OpenCode Go endpoint changes are recorded per API attempt.
+Subscriptions without provider cost are unknown monetary cost, not zero dollars.

@@ -16,7 +16,7 @@ def test_stream_retries_empty_content_and_preserves_usage(tmp_path):
         events=[{'provider':'mock','choices':[{'delta':{'content':content},'finish_reason':'stop'}]}, {'choices':[],'usage':{'cost':0.01,'prompt_tokens':1,'completion_tokens':1}}]
         return httpx.Response(200,text=''.join('data: '+json.dumps(e)+'\n\n' for e in events)+'data: [DONE]\n\n')
     async def run():
-        runner=module.Runner('offline-test',module.MODEL)
+        runner=module.Runner('offline-test',module.MODEL,tracing=object())
         await runner.client.aclose()
         runner.client=httpx.AsyncClient(transport=httpx.MockTransport(handler))
         try:return await runner.call(tmp_path,'judge',[])
