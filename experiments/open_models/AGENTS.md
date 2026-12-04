@@ -49,3 +49,5 @@ correct. Request time is retained HTTP seconds summed across attempts, excluding
 summary and inter-run pauses; include retries/timeouts and explain parallel sums.
 Old recorded durations can include semaphore waits; do not claim perfect
 latency measurement. For actual per-trace latency use the fresh 5+5 report.
+
+Joint and HTTP-time columns are now written and read-back verified: U=Hand Joint, V=Algo Joint, W=HTTP time sum, rows3:14. Refresh after each completed run. Re-read headers before writing.
