@@ -73,3 +73,8 @@ mislabel actual project in tracker. Stage costs append X:AB, exclude summaries
 from evaluation total and report missing cost per stage. Shared summary is once
 per input preparation, not recharged per reused run. Completion writer must
 handle28 columns and include new stage costs and unique verified tags.
+
+Completion watcher was replaced by authenticated functions.exec cell144 after
+adding stage columns. It uses tracker_sync_snapshot.py, validates live28 headers,
+checks all written metric/cost values and updates C notes when every retained
+trace has a server-verified unique tag. Still bound to live tool-session lifetime.
