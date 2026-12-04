@@ -23,3 +23,11 @@ Background evaluation Python processes do not have Google OAuth access. Do not
 claim background auto-sync is installed unless a working authenticated mechanism
 has actually been configured and verified. At every experiment-status turn, check
 for newly completed runs and update the sheet before reporting their completion.
+
+Sheet layout changed by user: Time added at Q (column 17), comments shifted to R,
+input tokens S, output tokens T. Re-read headers before every write, never assume
+old A:S mapping. Time is total wall-clock elapsed time of evaluation of the full
+Hand+Algo series, not mean latency per trace. For shared-summary runs, use first
+evaluation request through final evaluation response, including retries; disclose
+long pauses/restarts. Display numeric duration as [h]:mm:ss. Running series: "В работе".
+DeepSeek no-reasoning Q4 = 1701.772525 seconds (00:28:22); reasoning Q3 pending.
