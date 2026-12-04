@@ -90,3 +90,7 @@ Tracker tab TRAIL sheetId1 A2:AC4; trail_tracker.py computes split metrics using
 upstream TRAIL calculate_metrics,category weighted F1 and score correlation.
 Publish stage costs excluding cached summaries and preflight,keep missing prices
 explicit. Completion sync requires live connector and native read-back.
+TRAIL authenticated Sheets watcher: functions.exec cell181. Writes+reads back
+29 columns A:AC, updates progress and each completed split, verifies live headers
+and stable run identity. Bound to tool-session lifetime; trail-sheet-sync-status.json
+records last verified write. Pilot schema amendment and prior costs are retained.

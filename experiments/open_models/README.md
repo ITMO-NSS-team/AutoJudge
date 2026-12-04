@@ -169,3 +169,30 @@ Google-connector watcher (six-hour bound) was started for completion updates;
 `pool-size-sheet-sync-status.json` exposes heartbeat and confirmed write receipts.
 If the tool session ends, computation continues in tmux, but sheet sync must be
 resumed; no standalone OAuth credential is assumed.
+
+TRAIL frozen-summary run (2026-12-04):
+
+```bash
+.venv/bin/python experiments/open_models/trail_flash.py prepare
+.venv/bin/python experiments/open_models/trail_flash.py run
+.venv/bin/python experiments/open_models/trail_tracker.py
+```
+
+The prepared inputs reuse 117 GAIA and 31 SWE-bench summaries from
+`/home/alina/Desktop/codegen-agent-eval/traces/summaries/TRAIL`. All 4,240 summary
+records map to original spans. An isolated PostgreSQL `trail` table contains
+sanitized original spans, retrievable by span ID or summary record ID within the
+selected trace. Labels, annotations, ground-truth answers, reference patches and
+reference test lists are removed recursively, including JSON embedded in strings.
+One identical duplicate source span is deduplicated during import.
+
+The condition uses GLM-5.3-Flash, temperature0, reasoning low, two generated judges
+and one aggregator per trace. Three pilot cases plus a DB/Langfuse tool check gate
+the full run. Error category and span membership are validated; malformed verdicts
+receive up to three corrective aggregator calls. Original failed pilot calls are
+retained and disclosed in the protocol amendment. The TRAIL main taxonomy/output
+schema is used; unlike WW, errors are an exhaustive list with per-trace scores.
+Metric calculations reuse upstream TRAIL `calculate_metrics`; category weighted
+F1 and overall-score Pearson correlation are also reported with coverage.
+The Google tracker uses the separate `TRAIL` tab. Costs exclude cached summary
+preparation and the explicit DB preflight, and include retained evaluation retries.
