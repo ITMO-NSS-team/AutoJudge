@@ -5,6 +5,7 @@ import pandas as pd
 BASE=Path(__file__).resolve().parent
 ROOT=BASE.parents[1]
 CONFIG={
+ 'glm54-low':('z-ai/glm-5.4',['--reasoning-effort','low','--structured-outputs']),
  'gptoss-low':('openai/gpt-oss-120b',['--reasoning-effort','low']),
  'qwen36-fast':('qwen/qwen3.6-35b-a3b',['--no-reasoning','--structured-outputs']),
  'glm53-flash-low':('z-ai/glm-5.3-flash',['--reasoning-effort','low','--structured-outputs']),
