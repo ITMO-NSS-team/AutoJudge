@@ -196,3 +196,62 @@ Metric calculations reuse upstream TRAIL `calculate_metrics`; category weighted
 F1 and overall-score Pearson correlation are also reported with coverage.
 The Google tracker uses the separate `TRAIL` tab. Costs exclude cached summary
 preparation and the explicit DB preflight, and include retained evaluation retries.
+
+Author baseline comparison (2026-12-04)
+
+Both author baselines completed with server-verified Langfuse run tags:
+WW58 Hand+126 Algo and TRAIL117 GAIA+31 SWE-bench. `author_baselines.py` uses
+GLM-5.3-Flash, temperature0, reasoning low, max output65536, one judge, no pool,
+no aggregator and no DB tools. Inputs reuse the same summary content as the
+AutoJudge runs. This is a summary-only adaptation of the published baselines,
+not the authors' original full-trace/model condition; AutoJudge's compared runs
+also have PostgreSQL retrieval, so access differs.
+
+WW source: ag2ai/Agents_Failure_Attribution commit
+`1bcbbd96ba563400cededae6189833b8ea59dcae`,
+`Automated_FA/Lib/utils.py:all_at_once`. The prompt AST is evaluated unchanged
+with summary dialogue as history and the answer slot empty. Its original output
+regex is used; predicted zero-based steps are converted +1 exactly once for the
+existing one-based scoring convention. All summary state_id sequences were
+validated. Some cached summary `step` fields are batch-local or missing; they
+are not used by the authors' plain dialogue rendering. Summary text is unchanged.
+
+TRAIL source: patronus-ai/trail-benchmark commit
+`0ffbed9db859b4a66250dc783fa4dccf86869595`,
+`benchmarking/run_eval.py:get_prompt`. The original prompt and original scorer
+JSON extraction are reused. Wrong locations/categories are scored as wrong,
+without corrective prompting. A local missing type annotation in the isolated
+parser was fixed; complete cached pilot responses were reparsed without new
+LLM calls. All retained attempts, including one locally interrupted request with
+unknown usage, remain in accounting.
+
+```bash
+git clone https://github.com/ag2ai/Agents_Failure_Attribution.git experiments/open_models/author_sources/ww
+git -C experiments/open_models/author_sources/ww checkout 1bcbbd96ba563400cededae6189833b8ea59dcae
+.venv/bin/python experiments/open_models/author_baselines.py prepare ww
+.venv/bin/python experiments/open_models/author_baselines.py run ww
+.venv/bin/python experiments/open_models/author_baselines.py prepare trail
+.venv/bin/python experiments/open_models/author_baselines.py run trail
+.venv/bin/python experiments/open_models/author_baseline_tracker.py
+```
+
+Tmux sessions were `baseline-ww-glmflash` and `baseline-trail-glmflash`.
+Protocols and input audits are `authors-{ww,trail}-glm53-flash-summary-low-*`.
+The tracker adapter matches the live WW/TRAIL schemas and requires verified
+coverage. Final rows have been written and read-back checked on the main tabs;
+partial copies were cleared. `authors-sheet-sync-status.json` records that write.
+Recorded costs include retained evaluation retries and exclude cached summaries;
+missing usage/cost is disclosed, never treated as a verified zero charge.
+
+| Dataset | Author Agent / Category F1 | Author Step / Location | Author Joint | AutoJudge2+aggregator Joint |
+|---|---:|---:|---:|---:|
+| WW Hand | 55.17% Agent | 13.79% Step | 12.07% | 17.24% |
+| WW Algo | 64.29% Agent | 11.90% Step | 5.56% | 42.06% |
+| TRAIL GAIA | 40.17% F1 | 12.74% Location | 6.38% | 12.52% |
+| TRAIL SWE-bench | 40.80% F1 | 32.04% Location | 10.00% | 4.70% |
+
+TRAIL Joint is the upstream per-trace location+category recall averaged over
+traces, unlike WW's exact agent+step conjunction. Do not compare their absolute
+values across datasets. TRAIL performance is mixed: the author baseline has
+higher category F1 on both splits and higher SWE-bench Joint; AutoJudge has
+higher location scores on both and higher GAIA Joint. No uniform advantage is claimed.

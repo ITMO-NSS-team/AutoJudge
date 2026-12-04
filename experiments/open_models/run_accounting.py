@@ -12,7 +12,8 @@ def identity(root):
   d=json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {}
   if key not in d:
    short=key.replace('artifacts-','').replace('artifacts/','').replace('/','-').replace('__','-')
-   d[key]={'run_id':f'icde-ww-{short}-{uuid.uuid4().hex[:8]}','assigned_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'root':key}
+   context='trail' if 'trail' in key else 'ww'
+   d[key]={'run_id':f'icde-{context}-{short}-{uuid.uuid4().hex[:8]}','assigned_at':datetime.datetime.now(datetime.timezone.utc).isoformat(),'root':key}
    REGISTRY.write_text(json.dumps(d,indent=2))
   return d[key]
 def breakdown(root):

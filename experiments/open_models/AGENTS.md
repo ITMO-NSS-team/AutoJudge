@@ -108,3 +108,14 @@ Routed TRAIL connector watcher is now cell195, replacing cell181. Reads metadata
 and both live headers before each pass; selects rows by split+run ID, writes and
 verifies destination before clearing a completed split's partial row. Completion
 promotes to main TRAIL; partially completed split stays in test sheet. Session-bound.
+
+Author baselines completed2026-12-04: author_baselines.py (ww/trail),
+author_baseline_tracker.py. Actual authors prompts are pinned in protocol commits;
+summary-only, no DB, one judge, no aggregator, GLM Flash t0 reasoninglow max65536.
+WW All-at-Once answer slot empty, zero-based author output normalized+1 once.
+TRAIL original get_prompt and parser; no location/category corrective prompts.
+All184 WW and148 TRAIL outputs and unique run tags verified; completed rows
+promoted to main sheets and partial duplicates cleared with read-back. The
+partial slots are no longer occupied. Match rows by run tag+dataset, never hardcode.
+Tracking receipt: authors-sheet-sync-status.json. Parser-only recovery and all
+retained attempts documented in TRAIL protocol; missing costs remain explicit.
