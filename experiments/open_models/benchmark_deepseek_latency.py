@@ -9,7 +9,7 @@ TAG='deepseek-go-latency-20261204'
 def save(name,obj):(BASE/name).write_text(json.dumps(obj,ensure_ascii=False,indent=2))
 async def main():
  os.environ.update(WW_API_ENDPOINT='https://opencode.ai/inference/go/openai/v1/chat/completions',WW_API_MODEL='deepseek-v4.1-flash',WW_PROVIDER='go')
- run.REASONING_ENABLED=True;run.MAX_OUTPUT_TOKENS=1000000;run.RETRY_FAILED=False;run.ART=BASE/('artifacts-'+TAG)
+ run.REASONING_ENABLED=True;run.MAX_OUTPUT_TOKENS=1000000;run.RETRY_FAILED=True;run.ART=BASE/('artifacts-'+TAG)
  key=dotenv_values('/home/alina/.config/autojudge/provider-keys.env')['OPENCODE_API_KEY']
  selected=[]
  for subset,fname in [('hand','Hand-Crafted.parquet'),('algo','Algorithm-Generated.parquet')]:
@@ -24,10 +24,15 @@ async def main():
  try:
   for subset,row,meta in selected:
    save(TAG+'-status.json',{'phase':'running','done':len(results),'total':10,'current':meta,'started':time.time()})
+   prior_report=BASE/(TAG+'-report.json')
+   prior_cases=json.loads(prior_report.read_text()).get('cases',[]) if prior_report.exists() else []
+   prior=next((x for x in prior_cases if x['trace_id']==meta['trace_id'] and x['subset']==subset and x['status']=='ok'),None)
    t=time.perf_counter();await runner.trace(subset,row,2);wall=time.perf_counter()-t
    path=run.ART/run.MODEL.replace('/','__')/'judges-2'/subset/meta['trace_id']
    result=json.loads((path/'result.json').read_text());receipt=json.loads((path/'langfuse-receipt.json').read_text())
-   item={**meta,'status':result['status'],'evaluation_seconds':result['seconds'],'evaluation_plus_telemetry_seconds':wall,'telemetry_overhead_seconds':max(0,wall-result['seconds']),'langfuse_verified':receipt['verified'],'langfuse_url':receipt['url'],'error':result.get('error')}
+   if prior:wall=prior['evaluation_plus_telemetry_seconds']
+   previous_failed_seconds=sum(json.loads(p.read_text()).get('seconds',0) for p in path.glob('result-previous-*.json'))
+   item={**meta,'previous_failed_attempt_seconds':previous_failed_seconds,'status':result['status'],'evaluation_seconds':result['seconds'],'evaluation_plus_telemetry_seconds':wall,'telemetry_overhead_seconds':max(0,wall-result['seconds']),'langfuse_verified':receipt['verified'],'langfuse_url':receipt['url'],'error':result.get('error')}
    results.append(item);print(json.dumps(item,ensure_ascii=False),flush=True)
    summary={}
    for sub in ['hand','algo']:
@@ -36,4 +41,4 @@ async def main():
    save(TAG+'-report.json',{'cases':results,'summary':summary})
   save(TAG+'-status.json',{'phase':'complete','done':len(results),'total':10,'summary':summary})
  finally:await runner.client.aclose()
-asyncio.run(main())
+if __name__=='__main__':asyncio.run(main())
