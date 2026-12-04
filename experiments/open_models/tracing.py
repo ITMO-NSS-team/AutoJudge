@@ -4,6 +4,7 @@ from pathlib import Path
 import httpx
 from dotenv import dotenv_values
 from langfuse import Langfuse
+from run_accounting import identity
 
 def bounded(value, artifact):
  raw=json.dumps(value,ensure_ascii=False,default=str)
@@ -31,9 +32,21 @@ class VerifiedTracing:
  async def _publish_locked(self,path,result,model,retrospective=True):
   receipt=path/'langfuse-receipt.json'
   fingerprint=hashlib.sha256(json.dumps(result,sort_keys=True).encode()).hexdigest()
+  run_id=identity(path.parent.parent)['run_id']
   if receipt.exists():
    old=json.loads(receipt.read_text())
-   if old.get('fingerprint')==fingerprint and old.get('verified'):return old
+   if old.get('fingerprint')==fingerprint and old.get('verified'):
+    if old.get('run_id')==run_id:return old
+    # Add a tag without re-exporting existing generations and duplicating cost.
+    self.client._create_trace_tags_via_ingestion(trace_id=old['trace_id'],tags=['icde',run_id])
+    await asyncio.to_thread(self.client.flush)
+    async with httpx.AsyncClient(auth=(self.public,self.secret),timeout=30) as c:
+     for _ in range(20):
+      response=await c.get(self.host+'/api/public/traces/'+old['trace_id'])
+      if response.status_code==200 and run_id in response.json().get('tags',[]):
+       old.update(run_id=run_id,tags=response.json()['tags'],tags_verified_at=time.time());receipt.write_text(json.dumps(old,indent=2));return old
+      await asyncio.sleep(2)
+    raise RuntimeError('Langfuse tag read-back failed: '+old['trace_id'])
   tid=hashlib.sha256((str(path.resolve())+fingerprint).encode()).hexdigest()[:32]
   count=0
   expected_tools=len(list((path/'retrieval').glob('*.json')))
@@ -51,13 +64,14 @@ class VerifiedTracing:
    for file in sorted((path/'retrieval').glob('*.json')):
     data=json.loads(file.read_text())
     with self.client.start_as_current_observation(name='get_content_tool',as_type='tool',input=data.get('arguments'),output=bounded(data.get('result'),file)):pass
+  self.client._create_trace_tags_via_ingestion(trace_id=tid,tags=['icde',run_id])
   await asyncio.to_thread(self.client.flush)
   async with httpx.AsyncClient(auth=(self.public,self.secret),timeout=30) as c:
    for attempt in range(20):
     r=await c.get(self.host+'/api/public/traces/'+tid)
     if r.status_code==200:
      data=r.json();generations=[x for x in data.get('observations',[]) if x.get('type')=='GENERATION']
-     if len(generations)>=count and sum(x.get('type')=='TOOL' for x in data.get('observations',[]))>=expected_tools and data.get('output')==result:
-      obj={'verified':True,'trace_id':tid,'url':self.host+'/project/'+self.project['id']+'/traces/'+tid,'project_id':self.project['id'],'project_name':self.project['name'],'fingerprint':fingerprint,'generations':len(generations),'expected_generations':count,'expected_tools':expected_tools,'retrospective':retrospective,'verified_at':time.time()};receipt.write_text(json.dumps(obj,indent=2));return obj
+     if len(generations)>=count and sum(x.get('type')=='TOOL' for x in data.get('observations',[]))>=expected_tools and data.get('output')==result and run_id in data.get('tags',[]):
+      obj={'run_id':run_id,'tags':data.get('tags',[]),'verified':True,'trace_id':tid,'url':self.host+'/project/'+self.project['id']+'/traces/'+tid,'project_id':self.project['id'],'project_name':self.project['name'],'fingerprint':fingerprint,'generations':len(generations),'expected_generations':count,'expected_tools':expected_tools,'retrospective':retrospective,'verified_at':time.time()};receipt.write_text(json.dumps(obj,indent=2));return obj
     await asyncio.sleep(2)
   raise RuntimeError('Langfuse read-back failed: '+tid)

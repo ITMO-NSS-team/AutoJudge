@@ -2,6 +2,7 @@
 import sys,json,time,subprocess,hashlib
 from pathlib import Path
 import pandas as pd
+from run_accounting import identity
 BASE=Path(__file__).resolve().parent
 ROOT=BASE.parents[1]
 judges=int(sys.argv[1]);assert judges in [3,4,5]
@@ -10,7 +11,7 @@ MODEL='z-ai/glm-5.3-flash'
 FOLDER=BASE/('artifacts-'+TAG)/MODEL.replace('/','__')/f'judges-{judges}'
 CMD=[sys.executable,str(BASE/'run.py'),'run','--model',MODEL,'--judges',str(judges),'--reasoning-effort','low','--structured-outputs','--max-output-tokens','65536','--trace-concurrency','2','--artifact-tag',TAG,'--retry-failed']
 def state(**kw):
- (BASE/(TAG+'-status.json')).write_text(json.dumps({'model':MODEL,'intermediate_judges':judges,'aggregators':1,'time':time.time(),**kw},indent=2))
+ (BASE/(TAG+'-status.json')).write_text(json.dumps({'run_id':identity(FOLDER)['run_id'],'conference':'ICDE','model':MODEL,'intermediate_judges':judges,'aggregators':1,'time':time.time(),**kw},indent=2))
 def stats():
  output=[]
  for subset,total in [('hand',58),('algo',126)]:

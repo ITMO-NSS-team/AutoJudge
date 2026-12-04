@@ -62,3 +62,14 @@ status. Heartbeat and synced counts: pool-size-sheet-sync-status.json. This uses
 the live tool session, NOT Python Google OAuth; if the heartbeat stops or the tool
 session is lost, explicitly resume sync on the next assistant turn. Do not claim
 sync without synced receipts and native read-back. Existing model rows preserved.
+
+ICDE correction (2026-12-04): use stable per-run unique `icde-ww-...` run IDs from
+run_accounting.py / icde-run-registry.json. Actual Langfuse tags require server
+read-back; icde-tags-receipt.json records retroactive tag verification. Live old
+runner processes are followed by tmux autojudge-icde-tags. New tracing.py exports
+and verifies tags directly. Existing project name ws icml is legacy storage, NOT
+the conference context; project creation was denied403 (org key required). Never
+mislabel actual project in tracker. Stage costs append X:AB, exclude summaries
+from evaluation total and report missing cost per stage. Shared summary is once
+per input preparation, not recharged per reused run. Completion writer must
+handle28 columns and include new stage costs and unique verified tags.
