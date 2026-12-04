@@ -77,6 +77,8 @@ class Runner:
    try:
     async with self.sem:
      if self.cooldown_until>time.monotonic():await asyncio.sleep(self.cooldown_until-time.monotonic())
+     rec['queued_at']=t
+     t=time.time();rec['started']=t
      dump(pending,{'stage':stage,'started':t,'state':'request_sent'})
      async with asyncio.timeout(1800):
       async with self.client.stream('POST',self.endpoint,headers={'Authorization':'Bearer '+self.key,**({'x-opencode-session':'ses_'+hashlib.sha256(str(path).encode()).hexdigest()[:24]} if 'opencode.ai' in self.endpoint else {})},json=request) as response:
