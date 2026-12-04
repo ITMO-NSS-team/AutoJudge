@@ -132,3 +132,13 @@ findings <=150 words, aggregator reason <=120 words. These are prompt requests,
 not output truncation. No repeated task/trace restatement; targeted retrieval.
 Existing completed exploratory results retain older prompts; actual requests
 record which instruction was used. Temperature 0 and max_tokens 1M unchanged.
+
+Fast-model series (three-trace gate): launch_fast.py runs GPT-OSS-120B with
+reasoning effort low, Qwen3.6-35B-A3B with reasoning disabled, and GLM-5.3-Flash
+with reasoning effort low. Each uses first two Hand and first Algo traces before
+full 58+126 evaluation. Each has its own tmux session, status and artifact root.
+Output budget 65536 per call, temperature 0, frozen summaries and two judges plus
+aggregator. Initial Qwen/GLM pilots exposed invalid pool JSON; these attempts
+are retained, and their restarted pilots use a strict JSON-schema pool envelope
+{"judges": [...]}. GPT-OSS uses the original array protocol. Account for this
+formatting difference in comparisons. No external labels enter model prompts.

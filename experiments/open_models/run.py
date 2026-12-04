@@ -15,6 +15,8 @@ ART=BASE/'artifacts'
 MODEL='deepseek/deepseek-v4.1-flash'
 NO_REASONING=False
 REASONING_ENABLED=False
+REASONING_EFFORT=None
+STRUCTURED_OUTPUTS=False
 MAX_OUTPUT_TOKENS=1000000
 PG=['psql','-X','-q','-h',os.getenv('WW_PG_HOST','127.0.0.1'),'-p',os.getenv('WW_PG_PORT','55439'),'-U',os.getenv('WW_PG_USER',os.getenv('USER','alina')),'-d',os.getenv('WW_PG_DATABASE','postgres'),'-v','ON_ERROR_STOP=1']
 def dump(p,x):
@@ -50,6 +52,11 @@ class Runner:
    request={'model':self.model,'temperature':0.0,'max_tokens':MAX_OUTPUT_TOKENS,'messages':messages,'provider':{'require_parameters':True,'ignore':['Relace']},'stream':True,'stream_options':{'include_usage':True}}
    if NO_REASONING:request['reasoning']={'enabled':False}
    elif REASONING_ENABLED:request['reasoning']={'enabled':True}
+   if REASONING_EFFORT:request['reasoning']={'enabled':True,'effort':REASONING_EFFORT}
+   if STRUCTURED_OUTPUTS and stage=='pool':
+    item={'type':'object','properties':{'name':{'type':'string'},'instructions':{'type':'string'},'mcp_tools':{'type':'array','items':{'type':'string'}}},'required':['name','instructions','mcp_tools'],'additionalProperties':False}
+    schema={'type':'object','properties':{'judges':{'type':'array','items':item}},'required':['judges'],'additionalProperties':False}
+    request['response_format']={'type':'json_schema','json_schema':{'name':'judge_pool','strict':True,'schema':schema}}
    if tools:request['tools']=[TOOL]
    t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t,'transport_version':'stream-v2'}
    stamp=f'{time.time_ns()}-{stage}-{attempt}'
@@ -154,7 +161,9 @@ class Runner:
    dump(path/'input.json',payload)
    prompt=P['DEFAULT_POOL_INSTRUCT_EXTENDED'].substitute(taxonomy=W['taxonomy'],judge_output_format=W['output_schema'],examples=P['examples_tools'])
    prompt+=f'\nMANDATORY: Generate exactly {n} intermediate judges PLUS exactly one FINAL_AGGREGATOR ({n+1} total). Use the requested model for every judge. Return ONLY a JSON array of objects with name, instructions, mcp_tools. No other judges.'
+   if STRUCTURED_OUTPUTS:prompt+='\nOUTPUT OVERRIDE: Return a JSON object with one key, judges, containing the requested array. Escape all newlines and quotation marks within strings; tool names are strings.'
    pool=parse(await self.agent(path,'pool',prompt,payload,subset,tid,False))
+   if isinstance(pool,dict):pool=pool['judges']
    mids=[x for x in pool if x['name']!='FINAL_AGGREGATOR'];aggs=[x for x in pool if x['name']=='FINAL_AGGREGATOR']
    if len(mids)!=n or len(aggs)!=1 or len({x['name'] for x in pool})!=n+1:raise ValueError('Generated judge count/names do not match protocol')
    dump(path/'pool.json',pool)
@@ -229,20 +238,25 @@ async def main(args):
   for n in args.judges:
    for sub,f in [('hand','Hand-Crafted.parquet'),('algo','Algorithm-Generated.parquet')]:
     d=pd.read_parquet(DATA/f)
-    if args.limit:d=d.head(args.limit)
+    if args.pilot_three:d=d.head(2 if sub=='hand' else 1)
+    elif args.limit:d=d.head(args.limit)
     rows=[row for _,row in d.iterrows()]
     for start in range(0,len(rows),args.trace_concurrency):
      await asyncio.gather(*[runner.trace(sub,row,n) for row in rows[start:start+args.trace_concurrency]])
    report(args.model)
  finally:await runner.client.aclose()
 if __name__=='__main__':
- ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--no-reasoning',action='store_true');ap.add_argument('--reasoning-enabled',action='store_true');ap.add_argument('--max-output-tokens',type=int,default=1000000);ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--structured-outputs',action='store_true');ap.add_argument('--pilot-three',action='store_true');ap.add_argument('--artifact-tag');ap.add_argument('--reasoning-effort',choices=['low','medium','high']);ap.add_argument('--no-reasoning',action='store_true');ap.add_argument('--reasoning-enabled',action='store_true');ap.add_argument('--max-output-tokens',type=int,default=1000000);ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
  RETRY_FAILED=a.retry_failed
  NO_REASONING=a.no_reasoning
  REASONING_ENABLED=a.reasoning_enabled
+ REASONING_EFFORT=a.reasoning_effort
+ STRUCTURED_OUTPUTS=a.structured_outputs
  MAX_OUTPUT_TOKENS=a.max_output_tokens
  if NO_REASONING:
   ART=BASE/'artifacts-no-reasoning'
+ if a.artifact_tag:
+  ART=BASE/('artifacts-'+a.artifact_tag)
  if a.command=='prepare':prepare()
  elif a.command=='report':report(a.model)
  else:asyncio.run(main(a))
