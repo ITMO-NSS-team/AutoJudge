@@ -48,7 +48,7 @@ def fetch(subset,tid,args):
  return {'content':json.loads(v),'message':'Success'} if v else {'content':None,'message':'State not found'}
 class Runner:
  def __init__(self,key,model,*,tracing=None):
-  self.key=key;self.model=model;self.endpoint=os.getenv('WW_API_ENDPOINT','https://openrouter.ai/api/v1/chat/completions');self.api_model=os.getenv('WW_API_MODEL',model);self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=httpx.Timeout(120,connect=30))
+  self.key=key;self.model=model;self.endpoint=os.getenv('WW_API_ENDPOINT','https://openrouter.ai/api/v1/chat/completions');self.api_model=os.getenv('WW_API_MODEL',model);self.cooldown_until=0;self.sem=asyncio.Semaphore(int(os.getenv('WW_REQUEST_CONCURRENCY','4')));self.client=httpx.AsyncClient(timeout=httpx.Timeout(120,connect=30))
   from tracing import VerifiedTracing
   self.tracing=tracing or VerifiedTracing()
  async def call(self,path,stage,messages,tools=False):
@@ -76,12 +76,18 @@ class Runner:
    dump(pending,{'stage':stage,'started':t,'state':'waiting_for_slot'})
    try:
     async with self.sem:
+     if self.cooldown_until>time.monotonic():await asyncio.sleep(self.cooldown_until-time.monotonic())
      dump(pending,{'stage':stage,'started':t,'state':'request_sent'})
      async with asyncio.timeout(1800):
       async with self.client.stream('POST',self.endpoint,headers={'Authorization':'Bearer '+self.key,**({'x-opencode-session':'ses_'+hashlib.sha256(str(path).encode()).hexdigest()[:24]} if 'opencode.ai' in self.endpoint else {})},json=request) as response:
        rec['status']=response.status_code
        if response.status_code!=200:
-        body=await response.aread();rec['response']={'error':body.decode(errors='replace')};response.raise_for_status()
+        body=await response.aread();rec['response']={'error':body.decode(errors='replace')}
+        if response.status_code==429:
+         try:retry_after=float(response.headers.get('retry-after','0'))
+         except ValueError:retry_after=0
+         pause=max(retry_after,45*(attempt+1));self.cooldown_until=max(self.cooldown_until,time.monotonic()+pause);rec['rate_limit_pause_seconds']=pause
+        response.raise_for_status()
        message={'role':'assistant','content':''};toolcalls={};data={};finish=None;events=0
        streamfile=path/'streams'/(stamp+'.jsonl.gz');streamfile.parent.mkdir(parents=True,exist_ok=True)
        with gzip.open(streamfile,'wt',compresslevel=3) as streamlog:
