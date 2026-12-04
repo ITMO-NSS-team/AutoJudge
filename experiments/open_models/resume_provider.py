@@ -5,7 +5,7 @@ BASE=Path(__file__).resolve().parent
 ROOT=BASE.parents[1]
 name=sys.argv[1]
 settings={
- 'zai':('z-ai/glm-5.3','artifacts',['--reasoning-enabled','--max-output-tokens','943718','--structured-outputs'],{'WW_API_ENDPOINT':'https://api.z.ai/api/coding/paas/v4/chat/completions','WW_API_MODEL':'glm-5.3','WW_PROVIDER':'zai','WW_KEY_NAME':'ZAI_API_KEY'}),
+ 'zai':('z-ai/glm-5.3','artifacts',['--reasoning-enabled','--max-output-tokens','131072','--structured-outputs'],{'WW_API_ENDPOINT':'https://api.z.ai/api/coding/paas/v4/chat/completions','WW_API_MODEL':'glm-5.3','WW_PROVIDER':'zai','WW_KEY_NAME':'ZAI_API_KEY'}),
  'qwen36':('qwen/qwen3.6-35b-a3b','artifacts-qwen36-fast',['--no-reasoning','--max-output-tokens','65536','--structured-outputs','--artifact-tag','qwen36-fast'],{}),
  'go':('deepseek/deepseek-v4.1-flash','artifacts',['--reasoning-enabled','--max-output-tokens','1000000'],{'WW_API_ENDPOINT':'https://opencode.ai/inference/go/openai/v1/chat/completions','WW_API_MODEL':'deepseek-v4.1-flash','WW_PROVIDER':'go','WW_KEY_NAME':'OPENCODE_API_KEY'}),
 }

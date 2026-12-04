@@ -184,10 +184,14 @@ class Runner:
    prompt=P['DEFAULT_POOL_INSTRUCT_EXTENDED'].substitute(taxonomy=W['taxonomy'],judge_output_format=W['output_schema'],examples=P['examples_tools'])
    prompt+=f'\nMANDATORY: Generate exactly {n} intermediate judges PLUS exactly one FINAL_AGGREGATOR ({n+1} total). Use the requested model for every judge. Return ONLY a JSON array of objects with name, instructions, mcp_tools. No other judges.'
    if STRUCTURED_OUTPUTS:prompt+='\nOUTPUT OVERRIDE: Return a JSON object with one key, judges, containing the requested array. Escape all newlines and quotation marks within strings; tool names are strings.'
-   pool=parse(await self.agent(path,'pool',prompt,payload,subset,tid,False))
-   if isinstance(pool,dict):pool=pool['judges']
-   mids=[x for x in pool if x['name']!='FINAL_AGGREGATOR'];aggs=[x for x in pool if x['name']=='FINAL_AGGREGATOR']
-   if len(mids)!=n or len(aggs)!=1 or len({x['name'] for x in pool})!=n+1:raise ValueError('Generated judge count/names do not match protocol')
+   for pool_attempt in range(3):
+    pool=parse(await self.agent(path,'pool',prompt,payload,subset,tid,False))
+    if isinstance(pool,dict):pool=pool['judges']
+    mids=[x for x in pool if x['name']!='FINAL_AGGREGATOR'];aggs=[x for x in pool if x['name']=='FINAL_AGGREGATOR']
+    if len(mids)==n and len(aggs)==1 and len({x['name'] for x in pool})==n+1:break
+    dump(path/f'invalid-pool-{time.time_ns()}.json',pool)
+    prompt+=f'\nCORRECTION: Your last response had {len(mids)} intermediate judges and {len(aggs)} FINAL_AGGREGATOR entries. Return exactly {n} intermediate judges and ONE separate judge named FINAL_AGGREGATOR, with unique names. Never name an intermediate judge FINAL_AGGREGATOR.'
+   else:raise ValueError('Generated judge count/names do not match protocol after 3 pool attempts')
    dump(path/'pool.json',pool)
    out=await asyncio.gather(*[self.agent(path,f'judge-{i}',j['instructions'],payload,subset,tid) for i,j in enumerate(mids)])
    findings=[{'node_name':j['name'],'node_role':j['instructions'],'output':o} for j,o in zip(mids,out)]
