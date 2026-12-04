@@ -5,9 +5,6 @@ from dotenv import dotenv_values
 BASE=Path(__file__).resolve().parent
 ROOT=BASE.parents[1]
 env=os.environ.copy();env['GH_DEBUG']=''
-if not (env.get('GH_TOKEN') or env.get('GITHUB_TOKEN')):
- token=dotenv_values('/home/alina/Desktop/AutoJudge/.env').get('GITHUB_TOKEN')
- if token:env['GH_TOKEN']=token
 for attempt in range(1,4):
  state={'phase':'publishing','attempt':attempt,'time':time.time()};(BASE/'pr-publication-status.json').write_text(json.dumps(state,indent=2))
  try:
