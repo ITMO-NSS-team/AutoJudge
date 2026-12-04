@@ -13,6 +13,7 @@ BASE=ROOT/'experiments/open_models'
 DATA=BASE/'data'
 ART=BASE/'artifacts'
 MODEL='deepseek/deepseek-v4.1-flash'
+NO_REASONING=False
 PG=['psql','-X','-q','-h',os.getenv('WW_PG_HOST','127.0.0.1'),'-p',os.getenv('WW_PG_PORT','55439'),'-U',os.getenv('WW_PG_USER',os.getenv('USER','alina')),'-d',os.getenv('WW_PG_DATABASE','postgres'),'-v','ON_ERROR_STOP=1']
 def dump(p,x):
  p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(x,ensure_ascii=False,indent=2,default=str))
@@ -45,6 +46,7 @@ class Runner:
  async def call(self,path,stage,messages,tools=False):
   for attempt in range(3):
    request={'model':self.model,'temperature':0.0,'max_tokens':1000000,'messages':messages,'provider':{'require_parameters':True,'ignore':['Relace']},'stream':True,'stream_options':{'include_usage':True}}
+   if NO_REASONING:request['reasoning']={'enabled':False}
    if tools:request['tools']=[TOOL]
    t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t,'transport_version':'stream-v2'}
    stamp=f'{time.time_ns()}-{stage}-{attempt}'
@@ -83,6 +85,7 @@ class Runner:
            if tc.get('id'):current['id']=tc['id']
            for key in ['name','arguments']:
             if tc.get('function',{}).get(key):current['function'][key]+=tc['function'][key]
+       if NO_REASONING and (data.get('usage',{}).get('completion_tokens_details',{}).get('reasoning_tokens',0) or message.get('reasoning') or message.get('reasoning_content')):raise ValueError('Reasoning-disable request not honored by provider')
        if toolcalls:message['tool_calls']=[toolcalls[i] for i in sorted(toolcalls)]
        data['choices']=[{'message':message,'finish_reason':finish}]
        rec.update(response=data,seconds=time.time()-t);dump(log,rec)
@@ -210,11 +213,11 @@ def report(model):
   r['evaluation_usd']=r['recorded_usd']-own_summary
   r['shared_summary_usd']=shared_summary
   r['cold_total_usd']=r['evaluation_usd']+shared_summary
- dump(BASE/'report.json',rows)
- dump(BASE/('report-'+model.replace('/','__')+'.json'),rows)
+ dump(BASE/('report-no-reasoning.json' if NO_REASONING else 'report.json'),rows)
+ dump(BASE/('report-'+('no-reasoning-' if NO_REASONING else '')+model.replace('/','__')+'.json'),rows)
  lines=['| Model | Judges | Subset | Completed | Valid | Agent % | Step % | Eval USD | Summary USD | Cold USD | Retrieval calls |','|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|']
  for r in rows:lines.append(f'| {model} | {r["judges"]} | {r["subset"]} | {r["completed"]} | {r["valid"]} | {100*r["agent_accuracy"]:.2f} | {100*r["step_accuracy"]:.2f} | {r["evaluation_usd"]:.6f} | {r["shared_summary_usd"]:.6f} | {r["cold_total_usd"]:.6f} | {r["retrieval_calls"]} |')
- (BASE/'report.md').write_text('\n'.join(lines)+'\n')
+ (BASE/('report-no-reasoning.md' if NO_REASONING else 'report.md')).write_text('\n'.join(lines)+'\n')
  for r in rows:print(json.dumps(r))
 async def main(args):
  key=os.environ.get('OPENROUTER_API_KEY') or dotenv_values(os.getenv('WW_ENV_FILE',str(ROOT.parent/'AutoJudge/.env'))).get('OPENROUTER_API_KEY')
@@ -230,8 +233,11 @@ async def main(args):
    report(args.model)
  finally:await runner.client.aclose()
 if __name__=='__main__':
- ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--no-reasoning',action='store_true');ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
  RETRY_FAILED=a.retry_failed
+ NO_REASONING=a.no_reasoning
+ if NO_REASONING:
+  ART=BASE/'artifacts-no-reasoning'
  if a.command=='prepare':prepare()
  elif a.command=='report':report(a.model)
  else:asyncio.run(main(a))
