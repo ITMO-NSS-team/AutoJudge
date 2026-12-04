@@ -39,6 +39,4 @@ including explicitly labelled 3/4/5-judge technical pilots). Synced to WW!A3:T13
 after connector recovery. Re-read live headers before future synchronization. Skill:
 /home/alina/.codex/skills/autojudge-experiments/SKILL.md.
 PR publication status: pr-publication-status.json. Do not claim a PR exists
-without its returned URL. DeepSeek Go resume is awaiting user confirmation that
-account Privacy Regions was changed to Global; do not broaden account privacy
-settings or substitute another provider silently.
+without its returned URL. User confirmed Global on 2026-12-04; OpenCode Go smoke and Langfuse read-back succeeded. Resume Go is authorized. Do not substitute another provider silently.

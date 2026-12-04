@@ -5,6 +5,11 @@ import httpx
 from dotenv import dotenv_values
 from langfuse import Langfuse
 
+def bounded(value, artifact):
+ raw=json.dumps(value,ensure_ascii=False,default=str)
+ if len(raw.encode('utf-8'))<=65536:return value
+ return {'truncated_inline':True,'preview':raw[:16000],'sha256':hashlib.sha256(raw.encode()).hexdigest(),'original_bytes':len(raw.encode()),'full_local_artifact':str(artifact)}
+
 class VerifiedTracing:
  def __init__(self):
   env=dotenv_values(os.getenv('WW_ENV_FILE','/home/alina/Desktop/AutoJudge/.env'))
@@ -38,14 +43,14 @@ class VerifiedTracing:
     try:record=json.loads(file.read_text())
     except ValueError:continue
     usage=record.get('response',{}).get('usage',{})
-    kwargs={'input':record.get('request'),'output':record.get('response',record.get('error')),'model':record.get('request',{}).get('model',model),'model_parameters':{'temperature':record.get('request',{}).get('temperature',0)},'metadata':{'artifact':str(file),'started':record.get('started'),'seconds':record.get('seconds'),'attempt':record.get('attempt'),'error':record.get('error'),'endpoint':record.get('endpoint'),'usage_available':bool(usage)}}
+    kwargs={'input':bounded(record.get('request'),file),'output':bounded(record.get('response',record.get('error')),file),'model':record.get('request',{}).get('model',model),'model_parameters':{'temperature':record.get('request',{}).get('temperature',0)},'metadata':{'artifact':str(file),'started':record.get('started'),'seconds':record.get('seconds'),'attempt':record.get('attempt'),'error':record.get('error'),'endpoint':record.get('endpoint'),'usage_available':bool(usage)}}
     if usage:kwargs['usage_details']={'input':usage.get('prompt_tokens',0),'output':usage.get('completion_tokens',0)}
     if usage.get('cost') is not None:kwargs['cost_details']={'total':usage['cost']}
     with self.client.start_as_current_observation(name=record.get('stage','request'),as_type='generation',**kwargs):pass
     count+=1
    for file in sorted((path/'retrieval').glob('*.json')):
     data=json.loads(file.read_text())
-    with self.client.start_as_current_observation(name='get_content_tool',as_type='tool',input=data.get('arguments'),output=data.get('result')):pass
+    with self.client.start_as_current_observation(name='get_content_tool',as_type='tool',input=data.get('arguments'),output=bounded(data.get('result'),file)):pass
   await asyncio.to_thread(self.client.flush)
   async with httpx.AsyncClient(auth=(self.public,self.secret),timeout=30) as c:
    for attempt in range(20):
