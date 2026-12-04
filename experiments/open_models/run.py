@@ -11,6 +11,7 @@ from dotenv import dotenv_values
 ROOT=Path(__file__).resolve().parents[2]
 BASE=ROOT/'experiments/open_models'
 DATA=BASE/'data'
+sys.path.insert(0,str(BASE))
 ART=BASE/'artifacts'
 MODEL='deepseek/deepseek-v4.1-flash'
 NO_REASONING=False
@@ -46,10 +47,15 @@ def fetch(subset,tid,args):
  v=sql('SELECT content::text FROM who_when WHERE subset='+lit(subset)+' AND trace_id='+lit(tid)+' AND state_id='+lit(sid))
  return {'content':json.loads(v),'message':'Success'} if v else {'content':None,'message':'State not found'}
 class Runner:
- def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=httpx.Timeout(120,connect=30))
+ def __init__(self,key,model,*,tracing=None):
+  self.key=key;self.model=model;self.endpoint=os.getenv('WW_API_ENDPOINT','https://openrouter.ai/api/v1/chat/completions');self.api_model=os.getenv('WW_API_MODEL',model);self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=httpx.Timeout(120,connect=30))
+  from tracing import VerifiedTracing
+  self.tracing=tracing or VerifiedTracing()
  async def call(self,path,stage,messages,tools=False):
   for attempt in range(3):
-   request={'model':self.model,'temperature':0.0,'max_tokens':MAX_OUTPUT_TOKENS,'messages':messages,'provider':{'require_parameters':True,'ignore':['Relace']},'stream':True,'stream_options':{'include_usage':True}}
+   request={'model':self.api_model,'temperature':0.0,'max_tokens':MAX_OUTPUT_TOKENS,'messages':messages,'provider':{'require_parameters':True,'ignore':['Relace']},'stream':True,'stream_options':{'include_usage':True}}
+   if 'openrouter.ai' not in self.endpoint:request.pop('provider',None)
+   if os.getenv('WW_PROVIDER')=='zai':request['thinking']={'type':'disabled' if NO_REASONING else 'enabled'};request.pop('stream_options',None)
    if NO_REASONING:request['reasoning']={'enabled':False}
    elif REASONING_ENABLED:request['reasoning']={'enabled':True}
    if REASONING_EFFORT:request['reasoning']={'enabled':True,'effort':REASONING_EFFORT}
@@ -57,8 +63,14 @@ class Runner:
     item={'type':'object','properties':{'name':{'type':'string'},'instructions':{'type':'string'},'mcp_tools':{'type':'array','items':{'type':'string'}}},'required':['name','instructions','mcp_tools'],'additionalProperties':False}
     schema={'type':'object','properties':{'judges':{'type':'array','items':item}},'required':['judges'],'additionalProperties':False}
     request['response_format']={'type':'json_schema','json_schema':{'name':'judge_pool','strict':True,'schema':schema}}
+   if STRUCTURED_OUTPUTS and stage=='pool':
+    import re
+    matches=re.findall(r'Generate exactly (\d+) intermediate',messages[0]['content'])
+    if matches:
+     count=int(matches[-1])+1
+     request['response_format']['json_schema']['schema']['properties']['judges'].update(minItems=count,maxItems=count)
    if tools:request['tools']=[TOOL]
-   t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t,'transport_version':'stream-v2'}
+   t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t,'transport_version':'stream-v2','endpoint':self.endpoint}
    stamp=f'{time.time_ns()}-{stage}-{attempt}'
    log=path/'calls'/(stamp+'.json');pending=path/'pending'/(stamp+'.json')
    dump(pending,{'stage':stage,'started':t,'state':'waiting_for_slot'})
@@ -66,7 +78,7 @@ class Runner:
     async with self.sem:
      dump(pending,{'stage':stage,'started':t,'state':'request_sent'})
      async with asyncio.timeout(1800):
-      async with self.client.stream('POST','https://openrouter.ai/api/v1/chat/completions',headers={'Authorization':'Bearer '+self.key},json=request) as response:
+      async with self.client.stream('POST',self.endpoint,headers={'Authorization':'Bearer '+self.key,**({'x-opencode-session':'ses_'+hashlib.sha256(str(path).encode()).hexdigest()[:24]} if 'opencode.ai' in self.endpoint else {})},json=request) as response:
        rec['status']=response.status_code
        if response.status_code!=200:
         body=await response.aread();rec['response']={'error':body.decode(errors='replace')};response.raise_for_status()
@@ -127,6 +139,16 @@ class Runner:
     messages.append({'role':'tool','tool_call_id':tool['id'],'content':json.dumps(result,ensure_ascii=False)})
   raise RuntimeError('tool round limit reached')
  async def trace(self,subset,row,n):
+  prior=ART/self.model.replace('/','__')/f'judges-{n}'/subset/str(row['question_ID'])/'result.json'
+  existed=prior.exists() and json.loads(prior.read_text()).get('status')=='ok'
+  await self._trace_impl(subset,row,n)
+  path=ART/self.model.replace('/','__')/f'judges-{n}'/subset/str(row['question_ID'])
+  if (path/'result.json').exists():
+   result=json.loads((path/'result.json').read_text())
+   try:await self.tracing.publish(path,result,self.model,retrospective=existed)
+   except Exception as e:
+    dump(path/'telemetry-failure.json',{'error':str(e),'time':time.time()});raise
+ async def _trace_impl(self,subset,row,n):
   tid=str(row['question_ID']);path=ART/self.model.replace('/','__')/f'judges-{n}'/subset/tid
   if (path/'result.json').exists():
    previous=json.loads((path/'result.json').read_text())
@@ -233,6 +255,8 @@ def report(model):
  for r in rows:print(json.dumps(r))
 async def main(args):
  key=os.environ.get('OPENROUTER_API_KEY') or dotenv_values(os.getenv('WW_ENV_FILE',str(ROOT.parent/'AutoJudge/.env'))).get('OPENROUTER_API_KEY')
+ if os.getenv('WW_KEY_NAME'):
+  key=dotenv_values('/home/alina/.config/autojudge/provider-keys.env').get(os.environ['WW_KEY_NAME'])
  runner=Runner(key,args.model)
  try:
   for n in args.judges:
