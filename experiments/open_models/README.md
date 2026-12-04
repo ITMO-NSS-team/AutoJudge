@@ -161,3 +161,11 @@ The credentialed project is read from existing environment configuration. Provid
 keys live outside Git under ~/.config/autojudge/provider-keys.env, mode 0600.
 Z.ai Coding Plan and OpenCode Go endpoint changes are recorded per API attempt.
 Subscriptions without provider cost are unknown monetary cost, not zero dollars.
+
+Pool-size ablations: `launch_glm_flash_pool_sizes.py 3|4|5` gates a full series
+on three valid traces with verified Langfuse receipts. Completed conditions are
+exported with `pool_size_tracker.py snapshot` for WW rows15–17. A live authenticated
+Google-connector watcher (six-hour bound) was started for completion updates;
+`pool-size-sheet-sync-status.json` exposes heartbeat and confirmed write receipts.
+If the tool session ends, computation continues in tmux, but sheet sync must be
+resumed; no standalone OAuth credential is assumed.

@@ -51,3 +51,14 @@ Old recorded durations can include semaphore waits; do not claim perfect
 latency measurement. For actual per-trace latency use the fresh 5+5 report.
 
 Joint and HTTP-time columns are now written and read-back verified: U=Hand Joint, V=Algo Joint, W=HTTP time sum, rows3:14. Refresh after each completed run. Re-read headers before writing.
+
+GLM-5.3-Flash pool-size ablations: tmux autojudge-glmflash-3/-4/-5, all use
+reasoning low, temperature0, prepared summaries+DB, max_tokens65536. Pilots3/3
+passed; each evaluates58 Hand+126 Algo. Tracker rows15–17 contain unique condition
+IDs glm53-flash-low-judges-3/4/5. pool_size_tracker.py computes complete rows and
+receipt coverage. An authenticated connector completion watcher was armed in
+functions.exec cell116 (six-hour bound), writing+reading back rows after complete
+status. Heartbeat and synced counts: pool-size-sheet-sync-status.json. This uses
+the live tool session, NOT Python Google OAuth; if the heartbeat stops or the tool
+session is lost, explicitly resume sync on the next assistant turn. Do not claim
+sync without synced receipts and native read-back. Existing model rows preserved.
