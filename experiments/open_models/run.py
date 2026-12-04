@@ -14,6 +14,8 @@ DATA=BASE/'data'
 ART=BASE/'artifacts'
 MODEL='deepseek/deepseek-v4.1-flash'
 NO_REASONING=False
+REASONING_ENABLED=False
+MAX_OUTPUT_TOKENS=1000000
 PG=['psql','-X','-q','-h',os.getenv('WW_PG_HOST','127.0.0.1'),'-p',os.getenv('WW_PG_PORT','55439'),'-U',os.getenv('WW_PG_USER',os.getenv('USER','alina')),'-d',os.getenv('WW_PG_DATABASE','postgres'),'-v','ON_ERROR_STOP=1']
 def dump(p,x):
  p.parent.mkdir(parents=True,exist_ok=True);p.write_text(json.dumps(x,ensure_ascii=False,indent=2,default=str))
@@ -45,8 +47,9 @@ class Runner:
  def __init__(self,key,model):self.key=key;self.model=model;self.sem=asyncio.Semaphore(4);self.client=httpx.AsyncClient(timeout=httpx.Timeout(120,connect=30))
  async def call(self,path,stage,messages,tools=False):
   for attempt in range(3):
-   request={'model':self.model,'temperature':0.0,'max_tokens':1000000,'messages':messages,'provider':{'require_parameters':True,'ignore':['Relace']},'stream':True,'stream_options':{'include_usage':True}}
+   request={'model':self.model,'temperature':0.0,'max_tokens':MAX_OUTPUT_TOKENS,'messages':messages,'provider':{'require_parameters':True,'ignore':['Relace']},'stream':True,'stream_options':{'include_usage':True}}
    if NO_REASONING:request['reasoning']={'enabled':False}
+   elif REASONING_ENABLED:request['reasoning']={'enabled':True}
    if tools:request['tools']=[TOOL]
    t=time.time();rec={'stage':stage,'attempt':attempt,'request':request,'started':t,'transport_version':'stream-v2'}
    stamp=f'{time.time_ns()}-{stage}-{attempt}'
@@ -233,9 +236,11 @@ async def main(args):
    report(args.model)
  finally:await runner.client.aclose()
 if __name__=='__main__':
- ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--no-reasoning',action='store_true');ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--no-reasoning',action='store_true');ap.add_argument('--reasoning-enabled',action='store_true');ap.add_argument('--max-output-tokens',type=int,default=1000000);ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()
  RETRY_FAILED=a.retry_failed
  NO_REASONING=a.no_reasoning
+ REASONING_ENABLED=a.reasoning_enabled
+ MAX_OUTPUT_TOKENS=a.max_output_tokens
  if NO_REASONING:
   ART=BASE/'artifacts-no-reasoning'
  if a.command=='prepare':prepare()
