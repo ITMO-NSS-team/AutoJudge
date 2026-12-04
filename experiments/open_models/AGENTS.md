@@ -34,9 +34,9 @@ DeepSeek no-reasoning Q4 = 1701.772525 seconds (00:28:22); reasoning Q3 pending.
 
 2026-12-04: user requires tracing for every evaluation. Use tracing.py; receipts
 must be read-back verified. Existing artifacts are being retrospectively exported.
-Pending complete spreadsheet snapshot: pending-sheet-update.json (11 conditions,
-including explicitly labelled 3/4/5-judge technical pilots). Re-read live headers
-before syncing; Google connector was unavailable during preparation. Skill:
+Complete spreadsheet snapshot: pending-sheet-update.json (11 conditions,
+including explicitly labelled 3/4/5-judge technical pilots). Synced to WW!A3:T13
+after connector recovery. Re-read live headers before future synchronization. Skill:
 /home/alina/.codex/skills/autojudge-experiments/SKILL.md.
 PR publication status: pr-publication-status.json. Do not claim a PR exists
 without its returned URL. DeepSeek Go resume is awaiting user confirmation that
