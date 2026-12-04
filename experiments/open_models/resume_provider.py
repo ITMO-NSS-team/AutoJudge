@@ -19,8 +19,10 @@ for attempt in range(1,5):
   for p in (root/sub).glob('*/result.json'):
    try:rs.append(json.loads(p.read_text()))
    except ValueError:pass
-  counts.append({'subset':sub,'valid':sum(r['status']=='ok' for r in rs),'expected':n})
- if all(x['valid']==x['expected'] for x in counts):state.update(phase='complete',counts=counts);break
+  receipts=list((root/sub).glob('*/langfuse-receipt.json'))
+  verified=sum(json.loads(p.read_text()).get('verified') is True for p in receipts)
+  counts.append({'subset':sub,'valid':sum(r['status']=='ok' for r in rs),'verified_traces':verified,'expected':n})
+ if all(x['valid']==x['expected'] and x['verified_traces']==x['expected'] for x in counts):state.update(phase='complete',counts=counts);break
  if rc:state.update(phase='telemetry_or_runtime_failure',returncode=rc,counts=counts);break
 else:state.update(phase='needs_inspection',counts=counts)
 (BASE/(name+'-resume-status.json')).write_text(json.dumps(state,indent=2))
