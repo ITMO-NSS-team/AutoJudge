@@ -272,8 +272,7 @@ and task instruction. The input is not truncated; this redundant raw+derived
 representation can be large, and provider limits must be reported, not hidden.
 Labels are the index's derived GAIA exact-match labels, not human rubric labels.
 
-The baseline uses the published10-metric ensemble structure (excluding the extra
-MAS_PLANNING metric), pinned English rubric prompts and the binary aggregation
+The baseline uses the current configured6-metric ensemble structure, pinned English rubric prompts and the binary aggregation
 prompt from local conspol/pumpkin commit4109d6d63e39701c3262ee4f15d9006196357ca4.
 This standalone transport/common-input adaptation is disclosed in the protocol;
 it is not a byte-identical replay of the original Maseval orchestration. Metric
@@ -285,3 +284,13 @@ Each script gates full processing on3 successful pilot outputs with verified
 Langfuse tags/receipts. Failed passes retain attempts and reuse valid fixed-judge
 outputs. Prices remain unknown subscription allocations. Completed split rows
 are promoted to Pumpkin after verified writes; partial rows stay in the test tab.
+
+Pumpkin baseline correction: the main condition is6 rubric judges plus one
+aggregator, as selected by ghost_local_annotation_6metrics_small/large.yaml:
+TOOL_SELECTION, MAS_COMPLEXITY, MAS_TASK_COMPLETION, MAS_API_ISSUES,
+MAS_ENVIRONMENT_SETUP_ERRORS and TOOL_PERFORMANCE. The earlier full10 condition
+was stopped on user correction and remains separately recorded. Current fresh
+condition tag contains authors6, artifacts use judges-6, tmux is
+zai-full-pumpkin-authors6. AutoJudge2+1 continues unchanged. This selection comes
+from current source configs, rather than assuming the catalog's10 metrics is the
+main baseline. The three extra error/tool prompts come from all_prompts_v2.py.

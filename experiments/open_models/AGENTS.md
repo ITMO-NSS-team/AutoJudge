@@ -154,3 +154,17 @@ Authenticated tracker watcher cell55,6h and tool-session-bound; do not imply Pyt
 Google OAuth. Last sync receipt pumpkin-sheet-sync-status.json. Scores: accuracy,
 pass/fail F1,macroF1,balanced accuracy with invalid outputs counted wrong.
 Subscription allocation unknown, not zero. Find current headers/run IDs before writes.
+
+PUMPKIN CORRECTION supersedes earlier10+1 notes: user specifies main6+1.
+Source configs ghost_local_annotation_6metrics_small/large.yaml list6 judges:
+TOOL_SELECTION,MAS_COMPLEXITY,MAS_TASK_COMPLETION,MAS_API_ISSUES,
+MAS_ENVIRONMENT_SETUP_ERRORS,TOOL_PERFORMANCE, plus mas_summarizer.
+Old authors10 job stopped; new authors6 condition with fresh ID/judges-6 path
+and tmux zai-full-pumpkin-authors6. AutoJudge2+1 and WW/TRAIL continue unchanged.
+Tracker cell55 stopped to avoid writing new run IDs into old rows; resume only
+with new authors6 partial rows and retain old10 rows marked stopped.
+Corrected Pumpkin tracker is authenticated cell75, replacing stopped cell55.
+New authors6 partial rows29:30; old10 rows25:26 remain stopped; AutoJudge rows27:28.
+A separate read-only tmux autojudge-zai-monitor snapshots all six active runs
+(including authors6) every30s to zai-monitor-status.json and history.jsonl. It
+records pending-stream activity and idle>180s warnings; never restarts API jobs.

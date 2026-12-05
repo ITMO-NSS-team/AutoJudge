@@ -1,13 +1,17 @@
-"""Pumpkin full-trace comparison on Z.ai: published10-rubric ensemble vs AutoJudge2+1."""
+"""Pumpkin full-trace comparison on Z.ai: configured6-rubric ensemble vs AutoJudge2+1."""
 import argparse,ast,asyncio,collections,hashlib,json,re,runpy,subprocess,sys,time,types,os
 from pathlib import Path
 import full_trace_comparison as full
 from run_accounting import identity
 BASE=full.BASE;MODEL=full.MODEL;DATA=Path('/home/alina/Desktop/codegen-agent-eval/traces/pumpkin');SOURCE=Path('/home/alina/Desktop/pumpkin');PREP=BASE/'pumpkin-full-prepared'
-METRICS={'OBSERVATION_ALIGNMENT':'OBSERVATION_ALIGNMENT_PROMPT','STATE_CONSISTENCY':'STATE_CONSISTENCY_PROMPT','TASK_COMPLETENESS':'TASK_COMPLETENESS_PROMPT','TOOL_SELECTION':'TOOL_SELECTION_PROMPT','TOOL_PARAMETER_EXTRACTION':'TOOL_PARAMETER_EXTRACTION_PROMPT','POLICY_ALIGNMENT':'POLICY_ALIGNMENT_PROMPT','MAS_COMPLEXITY':'MAS_COMPLEXITY_PROMPT_BASE_TEMPLATE','MAS_TASK_TRANSFER':'MAS_TASK_TRANSFER_PROMPT_BASE_TEMPLATE','MAS_ROLES_DISTRIBUTION':'MAS_ROLES_DISTRIBUTION_PROMPT_BASE_TEMPLATE','MAS_TASK_COMPLETION':'MAS_TASK_COMPLETION_PROMPT'}
+METRICS={'TOOL_SELECTION':'TOOL_SELECTION_PROMPT','MAS_COMPLEXITY':'MAS_COMPLEXITY_PROMPT_BASE_TEMPLATE','MAS_TASK_COMPLETION':'MAS_TASK_COMPLETION_PROMPT','MAS_API_ISSUES':'MAS_API_ISSUES_PROMPT_BASE_TEMPLATE','MAS_ENVIRONMENT_SETUP_ERRORS':'MAS_ENVIRONMENT_SETUP_ERRORS_PROMPT_BASE_TEMPLATE','TOOL_PERFORMANCE':'TOOL_PERFORMANCE_PROMPT_BASE_TEMPLATE'}
 def load_prompts():
+ expected={m.lower() for m in METRICS}
+ for name in ['ghost_local_annotation_6metrics_small.yaml','ghost_local_annotation_6metrics_large.yaml']:
+  selected=set(re.findall(r'^\s+-\s+(\w+)\s*$',(SOURCE/'configs'/name).read_text(),re.M))-{'mas_summarizer'}
+  assert selected==expected,'Source6-metric config changed: '+name
  ns={}
- for name in ['individual.py','mas.py','special.py']:
+ for name in ['all_prompts_v2.py','individual.py','mas.py','special.py']:
   p=SOURCE/'src/maseval/prompts'/name
   for node in ast.parse(p.read_text()).body:
    if isinstance(node,ast.Assign) and isinstance(node.value,ast.Constant) and isinstance(node.value.value,str):
@@ -16,7 +20,8 @@ def load_prompts():
  return ns
 P=load_prompts();RUBRIC=runpy.run_path(str(full.engine.ROOT/'src/autojudge/meta_agents/prompts/output_schema_prompts/pumpkin_bench.py'))
 def setup(method):
- tag=f'full-pumpkin-{method}-glm53-flash-zai-low';root=BASE/('artifacts-'+tag)/MODEL.replace('/','__')/('judges-10' if method=='authors' else 'judges-2');return tag,root,identity(root)['run_id']
+ variant='authors6' if method=='authors' else method
+ tag=f'full-pumpkin-{variant}-glm53-flash-zai-low';root=BASE/('artifacts-'+tag)/MODEL.replace('/','__')/('judges-6' if method=='authors' else 'judges-2');return tag,root,identity(root)['run_id']
 def pack(x):return json.dumps(x,ensure_ascii=False,separators=(',',':'),default=str)
 def prepare():
  sys.path.insert(0,str(SOURCE/'src'));from maseval.traces import parse_trace
@@ -42,7 +47,7 @@ def prepare():
  full.engine.dump(PREP/'audit.json',audit)
  commit=subprocess.check_output(['git','-C',str(SOURCE),'rev-parse','HEAD'],text=True).strip()
  for method in ['authors','autojudge']:
-  tag,root,rid=setup(method);full.engine.dump(BASE/(tag+'-protocol.json'),{'run_id':rid,'benchmark':'PUMPKIN','provider':'Z.ai Coding Plan subscription','endpoint':'https://api.z.ai/api/coding/paas/v4/chat/completions','api_model':'glm-5.3-flash','temperature':0,'reasoning':'low; thinking enabled','max_output_tokens':65536,'global_request_concurrency':1,'method':method,'judges':10 if method=='authors' else 2,'aggregators':1,'pool':'fixed authored rubric ensemble' if method=='authors' else 'per-trace generated','input':'full sanitized raw trace + lossless source-derived EvaluationInput; no summaries, no tools','same_inputs':True,'label_source':index['label_source'],'label_rule':index['label_rule'],'split_counts':dict(collections.Counter(c['subset'] for c in audit)),'input_audit_sha256':full.engine.sha(PREP/'audit.json'),'source_repo':'https://github.com/conspol/pumpkin','source_commit':commit,'source_prompt_hashes':{n:full.engine.sha(SOURCE/'src/maseval/prompts'/n) for n in ['individual.py','mas.py','special.py']},'baseline_metrics':METRICS,'baseline_aggregator':'MAS_SUMMARIZER_PROMPT_BASE_TEMPLATE_BIN','baseline_adaptation':'Pinned authors prompts/10 published metrics; standalone transport, full common input includes raw trace and original normalizer EvaluationInput. No MAS_PLANNING extra11th metric. Not a byte-identical Maseval runtime replay.','empty_state_traces':parse_empty,'cost':'subscription allocation unknown; no summarization; retained retries included'})
+  tag,root,rid=setup(method);full.engine.dump(BASE/(tag+'-protocol.json'),{'run_id':rid,'benchmark':'PUMPKIN','provider':'Z.ai Coding Plan subscription','endpoint':'https://api.z.ai/api/coding/paas/v4/chat/completions','api_model':'glm-5.3-flash','temperature':0,'reasoning':'low; thinking enabled','max_output_tokens':65536,'global_request_concurrency':1,'method':method,'judges':6 if method=='authors' else 2,'aggregators':1,'pool':'fixed6 configured rubric ensemble' if method=='authors' else 'per-trace generated','input':'full sanitized raw trace + lossless source-derived EvaluationInput; no summaries, no tools','same_inputs':True,'label_source':index['label_source'],'label_rule':index['label_rule'],'split_counts':dict(collections.Counter(c['subset'] for c in audit)),'input_audit_sha256':full.engine.sha(PREP/'audit.json'),'source_repo':'https://github.com/conspol/pumpkin','source_commit':commit,'source_prompt_hashes':{n:full.engine.sha(SOURCE/'src/maseval/prompts'/n) for n in ['all_prompts_v2.py','individual.py','mas.py','special.py']},'source_configs':{n:full.engine.sha(SOURCE/'configs'/n) for n in ['ghost_local_annotation_6metrics_small.yaml','ghost_local_annotation_6metrics_large.yaml']},'baseline_metrics':METRICS,'baseline_aggregator':'MAS_SUMMARIZER_PROMPT_BASE_TEMPLATE_BIN','baseline_adaptation':'Pinned current authors6-config prompts; standalone transport, full common input includes raw trace and original normalizer EvaluationInput. Composition pinned from ghost_local_annotation_6metrics_small/large.yaml. Not a byte-identical Maseval runtime replay.','empty_state_traces':parse_empty,'cost':'subscription allocation unknown; no summarization; retained retries included'})
   state(method,'prepared')
  print('prepared',len(audit),'counts',dict(collections.Counter(c['subset'] for c in audit)),'empty states',len(parse_empty),'max chars',max(c['chars'] for c in audit),flush=True)
 def cases():return json.loads((PREP/'audit.json').read_text())
