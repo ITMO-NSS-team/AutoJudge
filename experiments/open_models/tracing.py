@@ -50,7 +50,7 @@ class VerifiedTracing:
   tid=hashlib.sha256((str(path.resolve())+fingerprint).encode()).hexdigest()[:32]
   count=0
   expected_tools=len(list((path/'retrieval').glob('*.json')))
-  with self.client.start_as_current_observation(name=('autojudge-trail-evaluation' if 'artifacts-trail-' in str(path) or result.get('benchmark')=='TRAIL' else 'autojudge-ww-evaluation'),trace_context={'trace_id':tid},input={'artifact_path':str(path)},output=result,metadata={'retrospective_export':retrospective,'fingerprint':fingerprint,'model':model}) as root:
+  with self.client.start_as_current_observation(name=('autojudge-pumpkin-evaluation' if result.get('benchmark')=='PUMPKIN' else 'autojudge-trail-evaluation' if 'artifacts-trail-' in str(path) or result.get('benchmark')=='TRAIL' else 'autojudge-ww-evaluation'),trace_context={'trace_id':tid},input={'artifact_path':str(path)},output=result,metadata={'retrospective_export':retrospective,'fingerprint':fingerprint,'model':model}) as root:
    self.client.set_current_trace_io(input={'artifact_path':str(path)},output=result)
    for file in sorted((path/'calls').glob('*.json')):
     try:record=json.loads(file.read_text())

@@ -255,3 +255,33 @@ traces, unlike WW's exact agent+step conjunction. Do not compare their absolute
 values across datasets. TRAIL performance is mixed: the author baseline has
 higher category F1 on both splits and higher SWE-bench Joint; AutoJudge has
 higher location scores on both and higher GAIA Joint. No uniform advantage is claimed.
+
+Pumpkin full-trace Z.ai comparison (2026-12-05):
+
+```bash
+.venv/bin/python experiments/open_models/pumpkin_comparison.py prepare
+.venv/bin/python experiments/open_models/pumpkin_comparison.py run --method authors
+.venv/bin/python experiments/open_models/pumpkin_comparison.py run --method autojudge
+.venv/bin/python experiments/open_models/pumpkin_tracker.py
+```
+
+The328 indexed cases are small165/large163. Existing summary filenames supply
+only split membership; no summary content is used. Both methods receive the same
+full clean Langfuse export plus the original source normalizer's EvaluationInput
+and task instruction. The input is not truncated; this redundant raw+derived
+representation can be large, and provider limits must be reported, not hidden.
+Labels are the index's derived GAIA exact-match labels, not human rubric labels.
+
+The baseline uses the published10-metric ensemble structure (excluding the extra
+MAS_PLANNING metric), pinned English rubric prompts and the binary aggregation
+prompt from local conspol/pumpkin commit4109d6d63e39701c3262ee4f15d9006196357ca4.
+This standalone transport/common-input adaptation is disclosed in the protocol;
+it is not a byte-identical replay of the original Maseval orchestration. Metric
+outputs are converted to its metric_name/scores/item_id schema for aggregation.
+AutoJudge uses its main Pumpkin taxonomy/output schema and2 generated judges plus
+one aggregator. All LLM stages use the Z.ai subscription and no tools. The same
+cross-process lock as WW/TRAIL restricts subscription requests to1 at a time.
+Each script gates full processing on3 successful pilot outputs with verified
+Langfuse tags/receipts. Failed passes retain attempts and reuse valid fixed-judge
+outputs. Prices remain unknown subscription allocations. Completed split rows
+are promoted to Pumpkin after verified writes; partial rows stay in the test tab.

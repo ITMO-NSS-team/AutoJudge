@@ -135,3 +135,22 @@ Z.ai completion tracker is functions.exec cell28 (session-bound,6h), not old cel
 Updates only fresh -zai- run IDs, promotes complete verified rows to main tabs.
 Provider context limit is unknown until native confirmation; do not inherit
 OpenRouter model catalog context or the8MB request rejection as a Z.ai constraint.
+
+Pumpkin full-trace comparison (2026-12-05): pumpkin_comparison.py / pumpkin_tracker.py.
+328 cases: small165,large163; derived GAIA answer_exact_match references from
+codegen-agent-eval/traces/pumpkin/trace_index.json, NOT human metric agreement.
+Only clean full traces and task instructions go to the judge; common canonical
+raw trace plus original Maseval normalizer EvaluationInput, same hashes both methods.
+No summaries/DB tools. Baseline is10 published metric rubrics plus binary aggregator
+(pinned local conspol/pumpkin source); standalone transport adaptation explicitly
+recorded. AutoJudge is generated2+aggregator. Z.ai Coding Plan only, glm-5.3-flash,
+t0,thinking on,reasoninglow requested,max65536, shared global request concurrency1
+with WW/TRAIL. Tmux zai-full-pumpkin-authors / zai-full-pumpkin-autojudge.
+Three-case gate before full run, all attempts retained; successful metric results
+cached for retries. Each run has unique icde-pumpkin tag, mandatory LF read-back.
+Tracker: main Pumpkin sheetId3 (complete only); partial block header row24,
+rows25:28 in «Тестовые и неполные». Sources/protocols/canonical audit in open_models.
+Authenticated tracker watcher cell55,6h and tool-session-bound; do not imply Python
+Google OAuth. Last sync receipt pumpkin-sheet-sync-status.json. Scores: accuracy,
+pass/fail F1,macroF1,balanced accuracy with invalid outputs counted wrong.
+Subscription allocation unknown, not zero. Find current headers/run IDs before writes.
