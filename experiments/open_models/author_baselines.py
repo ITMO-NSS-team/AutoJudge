@@ -18,9 +18,9 @@ def ww_messages(question,summary):
  chat='\n'.join(f"{s['agent']}: {s['summary']}" for s in summary['steps'])
  ns={'problem':question,'ground_truth':'','chat_content':chat};ns['prompt']=eval(compile(ast.Expression(assignments['prompt']),str(WW_SOURCE),'eval'),ns)
  return eval(compile(ast.Expression(assignments['messages']),str(WW_SOURCE),'eval'),ns)
-def trail_messages(summary):
+def trail_messages(summary,serialized=None):
  tree=ast.parse(TRAIL_SOURCE.read_text());tree.body=[n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='get_prompt'];ns={};exec(compile(tree,str(TRAIL_SOURCE),'exec'),ns)
- return [{'role':'user','content':ns['get_prompt'](json.dumps(summary,ensure_ascii=False,indent=2))}]
+ return [{'role':'user','content':ns['get_prompt'](serialized if serialized is not None else json.dumps(summary,ensure_ascii=False,indent=2))}]
 def cases(kind):
  out=[]
  if kind=='ww':

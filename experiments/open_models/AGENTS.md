@@ -119,3 +119,19 @@ promoted to main sheets and partial duplicates cleared with read-back. The
 partial slots are no longer occupied. Match rows by run tag+dataset, never hardcode.
 Tracking receipt: authors-sheet-sync-status.json. Parser-only recovery and all
 retained attempts documented in TRAIL protocol; missing costs remain explicit.
+
+2026-12-05 provider correction: all four OpenRouter full-trace conditions stopped
+explicitly at user's request, tracker notes say wrong provider; never resume them.
+User then authorized restart. New tmux zai-full-{ww,trail}-{authors,autojudge};
+condition tags full-{kind}-{method}-glm53-flash-zai-low, unique new run IDs.
+Actual endpoint https://api.z.ai/api/coding/paas/v4/chat/completions, API model
+exactly glm-5.3-flash, ZAI_API_KEY outside Git. Global subscription concurrency1
+via zai-full-trace-request.lock. No results reused across providers. Thinking on,
+reasoning low, temperature0, no tools. Subscription USD unknown, never free/zero.
+Tracker inserted2 rows before old TRAIL section: WW partial header row2, TRAIL
+partial header now row12. Find headers/rows dynamically, never reuse old numbers.
+New Z.ai WW rows9:10 and TRAIL rows17:20; old stopped OpenRouter rows preserved.
+Z.ai completion tracker is functions.exec cell28 (session-bound,6h), not old cell18.
+Updates only fresh -zai- run IDs, promotes complete verified rows to main tabs.
+Provider context limit is unknown until native confirmation; do not inherit
+OpenRouter model catalog context or the8MB request rejection as a Z.ai constraint.
