@@ -168,3 +168,12 @@ New authors6 partial rows29:30; old10 rows25:26 remain stopped; AutoJudge rows27
 A separate read-only tmux autojudge-zai-monitor snapshots all six active runs
 (including authors6) every30s to zai-monitor-status.json and history.jsonl. It
 records pending-stream activity and idle>180s warnings; never restarts API jobs.
+
+Monitoring requested by user: tmux autojudge-zai-monitor runs until all six jobs
+are terminal, snapshots every30s to zai-monitor-status.json/history.jsonl. Native
+Z.ai has now actually rejected the longest TRAIL input with `Prompt exceeds max
+length`; numeric context limit remains unknown. Read-only monitor reports stalls
+(idle>180s), errors and coverage. Separate tmux autojudge-zai-limits runs
+reconcile_zai_limits.py: marks confirmed native400/413 input-limit failures and
+verifies amended Langfuse receipts; never sends model calls or truncates input.
+FullRunner skips these flagged failed cases on resume, retaining denominator.

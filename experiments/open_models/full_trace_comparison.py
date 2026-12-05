@@ -110,7 +110,7 @@ async def evaluate(runner,kind,method,c):
   failures=[]
   for file in path.glob('calls/*.json'):
    record=json.loads(file.read_text());body=pack(record.get('response',{}))
-   if record.get('status') in [400,413] and re.search(r'context.{0,30}(length|limit|window)|maximum.{0,20}token|too many tokens|reduce.{0,20}(length|tokens)|input size exceeds|payload too large|request.{0,20}too large',body,re.I):failures.append(file.name)
+   if record.get('status') in [400,413] and re.search(r'context.{0,30}(length|limit|window)|maximum.{0,20}token|too many tokens|reduce.{0,20}(length|tokens)|input size exceeds|payload too large|request.{0,20}too large|prompt exceeds max length',body,re.I):failures.append(file.name)
   if failures:result.update(permanent_context_limit=True,context_error_artifacts=failures,input_limit_note='Provider context or request-size rejection; no truncation')
  result.update(benchmark=kind.upper(),method=method+'-full-trace-no-tools',run_id=rid,subset=c['subset'],trace_id=c['trace_id'],judges=1 if method=='authors' else 2,seconds=time.time()-started,canonical_input_sha256=c['input_sha256'])
  if kind=='ww':result['reference']=c['reference']

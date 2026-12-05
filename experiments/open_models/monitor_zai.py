@@ -4,7 +4,7 @@ from pathlib import Path
 import full_trace_comparison as f
 import pumpkin_comparison as p
 BASE=f.BASE
-for tick in range(2880):
+while True:
  try:
   jobs=[]
   for kind in ['ww','trail','pumpkin']:
