@@ -401,3 +401,24 @@ one-time construction; total series wall includes it, telemetry and retries.
 Completed-run wall time stays frozen on read-only status requests. Prior per-trace
 conditions use the extracted default TrailRunner.build_pool with unchanged prompts
 and graph behavior; this subclass overrides only shared-pool preparation/reuse.
+
+## WW DeepSeek:3 and6 intermediate judges (December8)
+
+`ww_deepseek_pool_sizes.py run --judges 3|6` runs two independent conditions on
+all58 Hand+126 Algo cases using the same frozen summaries+PostgreSQL tool and
+concise prompts as the December7 WW2+1 repeat. Each trace generates a fresh pool:
+3+1 or6+1, counting the aggregator separately. All stages use OpenCode Go Plus
+DeepSeek-v4.1-Flash, temperature0, reasoning enabled, max_output_tokens1M.
+Each condition processes traces sequentially; judges execute in parallel subject
+to the same4 request slots per process (6 judges queue beyond those slots).
+The conditions themselves run concurrently in tmux `icde-ww-deepseek-3` and
+`icde-ww-deepseek-6`; the TRAIL reused-pool run continues independently.
+
+Every summary/state-ID sequence and DB trace isolation is checked before any
+model call. A2Hand+1Algo pilot with verified Langfuse fingerprints/tags gates full
+processing; at most3 full failed-only passes preserve attempts and successful
+answers. Status writes are atomic. `status` and `tracker` are read-only and report
+normalized Agent/Joint, exact Step, strict counts, per-trace latency, series wall,
+summed HTTP seconds, tokens and API-equivalent list_cost by split/stage. Missing
+usage is explicit; summaries are not regenerated or charged again. Outputs are
+fresh: earlier WW answers and historical3-judge technical pilots are not reused.

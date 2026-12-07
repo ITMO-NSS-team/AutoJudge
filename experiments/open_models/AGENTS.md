@@ -226,3 +226,11 @@ SHA and LF receipt under _shared/pool; count its calls/tokens/cost exactly once.
 No pool regeneration on per-trace errors/resume. SWE remains excluded. Initial
 partial row24; resolve by new run tag, not historical row numbers. After verified
 117/117 completion promote to TRAIL; keep the per-trace run separate.
+
+2026-12-08 WW request: launch DeepSeek OpenCode Go3+1 and6+1 concurrently on full
+Hand58+Algo126, per-trace pools, frozen summary+DB, t0 reasoning enabled, max1M.
+ww_deepseek_pool_sizes.py supports run/status/tracker --judges3|6. Tmux sessions
+icde-ww-deepseek-3 and icde-ww-deepseek-6. New independent run IDs;3-case LF gate;
+bounded failed-only retries; status atomic. Initial partial rows11/12; use live
+run tags and headers for sync. TRAIL reused-pool condition stays active. Jev was
+explicitly deferred by user; do not start a Jev benchmark without a new request.
