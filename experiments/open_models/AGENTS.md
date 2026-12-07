@@ -212,3 +212,8 @@ icde-trail-deepseek-go. OpenCode Go only; deepseek-v4.1-flash, t0 reasoning enab
 GAIA117/SWE31; pilot3 and forced DB/LF gate before full processing. New unique
 icde-trail run tag, separate from WW/GLM. Initial rows24:25 in test tab; always
 match live run tag+split and live headers. tracker/status never send model calls.
+
+TRAIL DeepSeek scope override: user explicitly excluded SWE-bench. Only117 GAIA
+remain active, pilot3GAIA, same run tag and existing successes. One completed SWE
+pilot is cancelled/excluded, retained in test sheet; do not resume its31-case run.
+Use -gaia-only-amendment.json for original settings, cancelled cost and interruption.

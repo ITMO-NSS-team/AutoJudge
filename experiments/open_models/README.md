@@ -372,3 +372,10 @@ scorer and emits rows for the live Google connector. Costs use OpenCode list_cos
 as≈USD equivalent, exclude summary generation/preflight, and include retained
 retries and stage breakdown. Missing usage is explicit. Series wall time,
 per-trace mean/median and summed HTTP time are recorded separately.
+
+User scope correction: continue only117 GAIA, excluding all31 SWE-bench.
+One SWE pilot had already finished and is preserved as cancelled test data with
+separate cost; never schedule another SWE request. The same run ID and two valid
+GAIA outputs are retained. The corrected gate is3 GAIA; verified DB preflight is
+reused. The original protocol/status and the interruption are retained in the
+`-gaia-only-amendment.json` audit. Interrupted requests may have missing usage.

@@ -14,6 +14,7 @@ STATUS=BASE/(TAG+'-status.json')
 PROTOCOL=BASE/(TAG+'-protocol.json')
 def configure():
     trail.MODEL=MODEL;trail.TAG=TAG;trail.ROOT=ROOT;trail.ART=ROOT.parents[1];trail.RUN_ID=RUN_ID;trail.STATUS=STATUS;trail.PROTOCOL=PROTOCOL
+    trail.GROUPS=[g for g in trail.GROUPS if g[0]=='gaia']
     trail.configure()
     engine.REASONING_ENABLED=True;engine.REASONING_EFFORT=None;engine.NO_REASONING=False;engine.MAX_OUTPUT_TOKENS=65536
     os.environ.update(WW_API_ENDPOINT='https://opencode.ai/inference/go/openai/v1/chat/completions',WW_API_MODEL='deepseek-v4.1-flash',WW_PROVIDER='go',WW_REQUEST_CONCURRENCY='4')
@@ -35,7 +36,7 @@ def snapshot(phase=None,started=None,persist=True,**extra):
     return s
 async def launch():
     configure();started=json.loads(STATUS.read_text()).get('started',time.time()) if STATUS.exists() else time.time()
-    cases=json.loads((trail.PREP/'audit.json').read_text());assert len(cases)==148
+    cases=[c for c in json.loads((trail.PREP/'audit.json').read_text()) if c['subset']=='gaia'];assert len(cases)==117
     inputs=[]
     for c in cases:
         p=trail.PREP/c['subset']/(c['trace_id']+'.json');s=json.loads(p.read_text());source=Path(c['summary_source']);assert s==json.loads(source.read_text())
@@ -47,24 +48,27 @@ async def launch():
         assert trail.fetch(c['subset'],'not-this-trace',{'table_name':'trail','state_id':sid}).get('content') is None
         inputs.append({k:c[k] for k in ['subset','trace_id','summary_sha256','raw_sha256','summary_steps']})
     engine.dump(BASE/(TAG+'-input-audit.json'),inputs)
-    engine.dump(PROTOCOL,{'run_id':RUN_ID,'conference':'ICDE','provider':'OpenCode Go Plus subscription','endpoint':os.environ['WW_API_ENDPOINT'],'model':MODEL,'api_model':os.environ['WW_API_MODEL'],'temperature':0,'reasoning':{'enabled':True},'max_output_tokens':65536,'judges':2,'aggregators':1,'pool':'per-trace','access':'frozen summary+PostgreSQL span retrieval','counts':{'gaia':117,'swebench':31},'trace_concurrency':1,'judge_concurrency':'parallel','request_concurrency':4,'pilot':'2 GAIA +1 SWE, then forced DB smoke with LF server read-back; full run only on success','trace_passes':3,'http_attempts':3,'tool_rounds':10,'pool_validation_attempts':3,'aggregator_schema_attempts':3,'structured_pool_output':True,'prompts':'unchanged TRAIL TrailRunner from trail_flash.py; exhaustive supported errors, concise per error; no WW word cap','prompt_source_sha256':engine.sha(BASE/'trail_flash.py'),'taxonomy_schema_sha256':engine.sha(engine.ROOT/'src/autojudge/meta_agents/prompts/output_schema_prompts/trail_bench.py'),'input_audit_sha256':engine.sha(BASE/(TAG+'-input-audit.json')),'summaries':'existing frozen summaries, same inputs as prior GLM summary+DB run; generation excluded from cost/time','timing':'per-trace seconds pool+judges+aggregator+DB/schema retries; series wall includes LF/pauses; HTTP sum excludes queue/LF and overlaps parallel calls','cost':'API-equivalent usage.opencode.list_cost, not subscription payment; all retained attempts; preflight separate','scoring':'TRAIL upstream scorer; taxonomy/locations strict; failed outputs empty; planned denominator location/joint; category F1 over observed with coverage; Pearson valid score pairs'})
+    engine.dump(PROTOCOL,{'run_id':RUN_ID,'conference':'ICDE','provider':'OpenCode Go Plus subscription','endpoint':os.environ['WW_API_ENDPOINT'],'model':MODEL,'api_model':os.environ['WW_API_MODEL'],'temperature':0,'reasoning':{'enabled':True},'max_output_tokens':65536,'judges':2,'aggregators':1,'pool':'per-trace','access':'frozen summary+PostgreSQL span retrieval','counts':{'gaia':117},'scope_amendment':'User cancelled SWE-bench; one completed SWE pilot retained/excluded; continue same GAIA run','trace_concurrency':1,'judge_concurrency':'parallel','request_concurrency':4,'pilot':'3 GAIA, then forced DB smoke with LF server read-back; verified smoke reused on resume; full run only on success','trace_passes':3,'http_attempts':3,'tool_rounds':10,'pool_validation_attempts':3,'aggregator_schema_attempts':3,'structured_pool_output':True,'prompts':'unchanged TRAIL TrailRunner from trail_flash.py; exhaustive supported errors, concise per error; no WW word cap','prompt_source_sha256':engine.sha(BASE/'trail_flash.py'),'taxonomy_schema_sha256':engine.sha(engine.ROOT/'src/autojudge/meta_agents/prompts/output_schema_prompts/trail_bench.py'),'input_audit_sha256':engine.sha(BASE/(TAG+'-input-audit.json')),'summaries':'existing frozen summaries, same inputs as prior GLM summary+DB run; generation excluded from cost/time','timing':'per-trace seconds pool+judges+aggregator+DB/schema retries; series wall includes LF/pauses; HTTP sum excludes queue/LF and overlaps parallel calls','cost':'API-equivalent usage.opencode.list_cost, not subscription payment; all retained attempts; preflight separate','scoring':'TRAIL upstream scorer; taxonomy/locations strict; failed outputs empty; planned denominator location/joint; category F1 over observed with coverage; Pearson valid score pairs'})
     runner=trail.TrailRunner(dotenv_values('/home/alina/.config/autojudge/provider-keys.env')['OPENCODE_API_KEY'],MODEL)
     assert runner.endpoint==os.environ['WW_API_ENDPOINT'] and runner.api_model=='deepseek-v4.1-flash'
     async def evaluate(c,phase):
         snapshot(phase,started=started,current={'subset':c['subset'],'trace_id':c['trace_id']})
         await runner.evaluate(c)
         print(json.dumps(snapshot(phase,started=started)),flush=True)
-    pilot=[c for c in cases if c['subset']=='gaia'][:2]+[c for c in cases if c['subset']=='swebench'][:1]
+    pilot=cases[:3]
     try:
         for attempt in range(2):
             for c in pilot:await evaluate(c,'pilot_three')
             if all(json.loads((ROOT/c['subset']/c['trace_id']/'result.json').read_text())['status']=='ok' for c in pilot):break
         else:snapshot('pilot_failed',started=started);return
         c=pilot[0];p=ROOT/'_preflight'/'db-smoke';summary=json.loads((trail.PREP/c['subset']/(c['trace_id']+'.json')).read_text());sid=summary['step_by_step_summary'][0]['id']
-        await runner.agent(p,'db-smoke','You MUST call get_content_tool exactly once with the supplied state_id and table_name trail. After receiving it, reply OK.',{'state_id':sid,'table_name':'trail'},c['subset'],c['trace_id'])
-        retrieved=[json.loads(f.read_text()) for f in (p/'retrieval').glob('*.json')]
-        if not retrieved or not any(x['result'].get('message')=='Success' for x in retrieved):raise RuntimeError('DB smoke did not retrieve actual span')
-        smoke={'status':'ok','run_id':RUN_ID,'benchmark':'TRAIL','kind':'db_tool_preflight','excluded_from_evaluation':True};engine.dump(p/'result.json',smoke);await runner.tracing.publish(p,smoke,MODEL,retrospective=False)
+        receipt=p/'langfuse-receipt.json'
+        smoke_verified=receipt.exists() and json.loads(receipt.read_text()).get('verified') is True and json.loads(receipt.read_text()).get('run_id')==RUN_ID
+        if not smoke_verified:
+            await runner.agent(p,'db-smoke','You MUST call get_content_tool exactly once with the supplied state_id and table_name trail. After receiving it, reply OK.',{'state_id':sid,'table_name':'trail'},c['subset'],c['trace_id'])
+            retrieved=[json.loads(f.read_text()) for f in (p/'retrieval').glob('*.json')]
+            if not retrieved or not any(x['result'].get('message')=='Success' for x in retrieved):raise RuntimeError('DB smoke did not retrieve actual span')
+            smoke={'status':'ok','run_id':RUN_ID,'benchmark':'TRAIL','kind':'db_tool_preflight','excluded_from_evaluation':True};engine.dump(p/'result.json',smoke);await runner.tracing.publish(p,smoke,MODEL,retrospective=False)
         for attempt in range(1,4):
             for c in cases:await evaluate(c,'running')
             s=snapshot('running',started=started,attempt=attempt,db_smoke_verified=True)
@@ -85,5 +89,6 @@ def tracker():
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('action',choices=['run','status','tracker'],default='run',nargs='?');a=p.parse_args()
     if a.action=='run':asyncio.run(launch())
-    elif a.action=='status':print(json.dumps(snapshot(persist=False)))
+    elif a.action=='status':
+        configure();print(json.dumps(snapshot(persist=False)))
     else:print(json.dumps(tracker(),ensure_ascii=False))
