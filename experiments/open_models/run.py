@@ -2,6 +2,7 @@
 A standalone transport avoids legacy launcher dependencies; this is not a claim
 of byte-identical execution to the PydanticAI runtime. See protocol.json.
 """
+from ww_scoring import agent_matches, field_matches
 import argparse, ast, asyncio, hashlib, json, os, subprocess, time, sys, gzip
 from pathlib import Path
 import httpx
@@ -231,7 +232,8 @@ def prepare():
  catalog=httpx.get('https://openrouter.ai/api/v1/models',timeout=60).json();dump(BASE/'models.json',{'retrieved_at':time.time(),'data':[m for m in catalog['data'] if m['id'] in [MODEL,'z-ai/glm-5.3','qwen/qwen3.5-35b-a3b']]})
  dump(BASE/'protocol.json',{'base_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'temperature_all_stages':0.0,'intermediate_judges':[2,3,4,5],'aggregators':1,'mode':'summary+PostgreSQL retrieval','summary':'generated once with DeepSeek in batches of 8 steps, reused across counts/models; coverage validated','aggregator_tools':True,'request_attempts':3,'tool_round_limit':10,'max_output_tokens':1000000,'max_concurrent_requests':4,'transport':'standalone OpenRouter Chat Completions; main pool prompts and fixed parallel graph; not byte-identical to PydanticAI','scoring':'exact agent; one-based predictions vs reference mistake_step+1; failed traces incorrect','data':{p.name:sha(p) for p in DATA.glob('*.parquet')},'prompt_sources':{str(p.relative_to(ROOT)):sha(p) for p in (ROOT/'src/autojudge/meta_agents/prompts').rglob('*.py')}})
  print('prepared PostgreSQL records:',sql('SELECT count(*) FROM who_when'))
-def report(model):
+def report(model, planned_counts=None):
+ planned_counts=planned_counts or {"hand":58,"algo":126}
  rows=[]
  for n in [2,3,4,5]:
   for sub in ['hand','algo']:
@@ -239,8 +241,8 @@ def report(model):
    results=[json.loads(p.read_text()) for p in folder.glob('*/result.json')]
    if not results:continue
    calls=[json.loads(p.read_text()) for p in folder.glob('*/calls/*.json')];us=[x.get('response',{}).get('usage',{}) for x in calls]
-   ok=[r for r in results if r['status']=='ok'];total=len(results)
-   rows.append({'model':model,'judges':n,'subset':sub,'completed':total,'valid':len(ok),'agent_accuracy':sum(r['prediction']['agent']==r['reference']['agent'] for r in ok)/total,'step_accuracy':sum(r['prediction']['step']==r['reference']['step'] for r in ok)/total,'recorded_usd':sum(u.get('cost',0) or 0 for u in us),'input_tokens':sum(u.get('prompt_tokens',0) for u in us),'output_tokens':sum(u.get('completion_tokens',0) for u in us),'retrieval_calls':len(list(folder.glob('*/retrieval/*.json'))),'unknown_usage_attempts':sum(not bool(u) for u in us),'unknown_cost_attempts':sum(u.get('cost') is None for u in us)})
+   ok=[r for r in results if r['status']=='ok'];total=len(results);denominator=planned_counts[sub]
+   rows.append({'model':model,'judges':n,'subset':sub,'completed':total,'valid':len(ok),'planned':denominator,'agent_accuracy':sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) for r in ok)/denominator,'step_accuracy':sum(r['prediction']['step']==r['reference']['step'] for r in ok)/denominator,'recorded_usd':sum(u.get('cost',0) or 0 for u in us),'input_tokens':sum(u.get('prompt_tokens',0) for u in us),'output_tokens':sum(u.get('completion_tokens',0) for u in us),'retrieval_calls':len(list(folder.glob('*/retrieval/*.json'))),'unknown_usage_attempts':sum(not bool(u) for u in us),'unknown_cost_attempts':sum(u.get('cost') is None for u in us)})
  # Reconcile shared summary preparation so judge counts have comparable totals.
  for r in rows:
   folder=ART/model.replace('/','__')/f'judges-{r["judges"]}'/r['subset']
@@ -279,7 +281,7 @@ async def main(args):
     rows=[row for _,row in d.iterrows()]
     for start in range(0,len(rows),args.trace_concurrency):
      await asyncio.gather(*[runner.trace(sub,row,n) for row in rows[start:start+args.trace_concurrency]])
-   report(args.model)
+   report(args.model, {"hand":2,"algo":1} if args.pilot_three else {"hand":min(58,args.limit),"algo":min(126,args.limit)} if args.limit else None)
  finally:await runner.client.aclose()
 if __name__=='__main__':
  ap=argparse.ArgumentParser();ap.add_argument('command',choices=['prepare','run','report']);ap.add_argument('--model',default=MODEL);ap.add_argument('--judges',nargs='+',type=int,choices=[2,3,4,5],default=[2,3,4,5]);ap.add_argument('--structured-outputs',action='store_true');ap.add_argument('--pilot-three',action='store_true');ap.add_argument('--artifact-tag');ap.add_argument('--reasoning-effort',choices=['low','medium','high']);ap.add_argument('--no-reasoning',action='store_true');ap.add_argument('--reasoning-enabled',action='store_true');ap.add_argument('--max-output-tokens',type=int,default=1000000);ap.add_argument('--retry-failed',action='store_true');ap.add_argument('--limit',type=int);ap.add_argument('--trace-concurrency',type=int,choices=[1,2,3,4],default=2);a=ap.parse_args()

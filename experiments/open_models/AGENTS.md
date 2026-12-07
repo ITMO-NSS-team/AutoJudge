@@ -198,3 +198,10 @@ actual subscription payments. Do not double-count reasoning completion tokens.
 Use subscription_cost_estimates.py. No usage at all means no defensible estimate.
 Fresh Hand repeat and Qwen author baselines are documented in README.md; their
 protocols and exact-vs-diagnostic scoring must remain distinct.
+
+WW scoring amendment authorized by user2026-12-07: use ww_scoring.agent_matches
+for Agent Accuracy and Joint across every WW condition. Preserve exact Step
+Accuracy, original predictions, strict metrics in audit, and planned denominators.
+Document ww-agent-normalized-v1 in Sheet notes. Do not repair invalid step indexes
+or use labels to choose aliases. Fill Hand/Algo cost columns from retained split
+calls; count missing usage explicitly. Live user rows/columns still take priority.

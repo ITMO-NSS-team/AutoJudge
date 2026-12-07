@@ -1,4 +1,5 @@
 """Joint correctness and retained HTTP-attempt time, excluding summaries."""
+from ww_scoring import agent_matches, field_matches
 from pathlib import Path
 import json
 BASE=Path(__file__).resolve().parent
@@ -12,8 +13,9 @@ for artifact,model,n in CONFIG:
    try:r=json.loads(p.read_text())
    except (OSError,ValueError):continue
    if r['status']=='ok':rs.append(r)
-  correct=sum(r['prediction']['agent']==r['reference']['agent'] and r['prediction']['step']==r['reference']['step'] for r in rs)
-  joints.append(correct/len(rs) if rs else 'TBD');counts.append(f'{correct}/{len(rs)}')
+  correct=sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) and r['prediction']['step']==r['reference']['step'] for r in rs)
+  planned=5 if 'latency-' in artifact else len(list((root/sub).glob('*/result.json'))) if n>2 else (58 if sub=='hand' else 126)
+  joints.append(correct/planned if planned else 'TBD');counts.append(f'{correct}/{planned}')
  for p in root.glob('**/calls/*.json'):
   try:r=json.loads(p.read_text())
   except (OSError,ValueError):bad+=1;continue

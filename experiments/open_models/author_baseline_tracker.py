@@ -1,4 +1,5 @@
 """Baseline rows using the same metrics/headers as AutoJudge; no fixed row indexes."""
+from ww_scoring import agent_matches, field_matches
 import json,time,hashlib
 from author_baselines import BASE,MODEL,setup,counts
 from pool_size_tracker import HEADERS as WW_HEADERS
@@ -14,13 +15,13 @@ def ww_snapshot():
    rec=p.parent/'langfuse-receipt.json'
    if rec.exists():
     d=json.loads(rec.read_text());project=d.get('project_name');verified+=d.get('verified') is True and d.get('run_id')==rid and d.get('fingerprint')==hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest()
-  coverage.append(len(rs));metrics.extend([sum(r['prediction']['agent']==r['reference']['agent'] for r in rs)/total,sum(r['prediction']['step']==r['reference']['step'] for r in rs)/total]);joint.append(sum(r['prediction']['agent']==r['reference']['agent'] and r['prediction']['step']==r['reference']['step'] for r in rs)/total)
+  coverage.append(len(rs));metrics.extend([sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) for r in rs)/total,sum(r['prediction']['step']==r['reference']['step'] for r in rs)/total]);joint.append(sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) and r['prediction']['step']==r['reference']['step'] for r in rs)/total)
  cost=seconds=0;inp=out=missing=0;starts=[];ends=[]
  for p in root.glob('**/calls/*.json'):
   r=json.loads(p.read_text());u=r.get('response',{}).get('usage',{});cost+=u.get('cost') or 0;seconds+=r.get('seconds',0);inp+=u.get('prompt_tokens',0);out+=u.get('completion_tokens',0);missing+=u.get('cost') is None
   if 'started' in r:starts.append(r['started']);ends.append(r['started']+r.get('seconds',0))
  complete=coverage==[58,126] and verified==184
- note=f'Authors WW All-at-Once; summary-only, no DB, no GT. Hand{coverage[0]}/58 Algo{coverage[1]}/126. LF verified={verified}/184. t0 reasoninglow max65536. Authors zero-based step normalized +1 once. Fixed-denominator exact metrics, failures incorrect; interim until complete. HTTP time=sum, not latency; wall includes pilot/retries. Missing cost calls={missing}. Same summary text/order; cached step metadata not used. Original prompt and authors output regex, no corrective judge prompts.'
+ note=f'Authors WW All-at-Once; summary-only, no DB, no GT. Hand{coverage[0]}/58 Algo{coverage[1]}/126. LF verified={verified}/184. t0 reasoninglow max65536. Authors zero-based step normalized +1 once. Fixed-denominator normalized-agent/exact-step metrics, failures incorrect; interim until complete. HTTP time=sum, not latency; wall includes pilot/retries. Missing cost calls={missing}. Same summary text/order; cached step metadata not used. Original prompt and authors output regex, no corrective judge prompts.'
  summary='Неизвестно'
  report=BASE/'stage-cost-breakdown.json'
  if report.exists():

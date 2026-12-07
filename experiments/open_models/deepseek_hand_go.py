@@ -1,4 +1,5 @@
 """Fresh sequential Hand run, OpenCode subscription, frozen summaries and DB."""
+from ww_scoring import agent_matches, field_matches
 import asyncio, json, os, time, statistics, hashlib
 from pathlib import Path
 import pandas as pd
@@ -14,7 +15,7 @@ def snapshot(root,start,phase):
  calls=[json.loads(p.read_text()) for p in root.glob("hand/*/calls/*.json")]
  good=[r for r in results if r["status"]=="ok"]
  times=[r["seconds"] for r in good]
- out={"phase":phase,"run_id":identity(root)["run_id"],"started":start,"updated":time.time(),"wall_seconds":time.time()-start,"planned":58,"observed":len(results),"valid":len(good),"verified":sum(r.get("verified",False) for r in receipts),"agent_correct":sum(r["prediction"]["agent"]==r["reference"]["agent"] for r in good),"step_correct":sum(r["prediction"]["step"]==r["reference"]["step"] for r in good),"joint_correct":sum(all(r["prediction"][k]==r["reference"][k] for k in ["agent","step"]) for r in good),"http_seconds_sum":sum(c.get("seconds",0) for c in calls),"evaluation_seconds_sum":sum(r["seconds"] for r in results),"per_trace_mean_seconds":statistics.mean(times) if times else None,"per_trace_median_seconds":statistics.median(times) if times else None,"subscription_cost_usd":None}
+ out={"phase":phase,"run_id":identity(root)["run_id"],"started":start,"updated":time.time(),"wall_seconds":time.time()-start,"planned":58,"observed":len(results),"valid":len(good),"verified":sum(r.get("verified",False) for r in receipts),"agent_correct":sum(agent_matches(r["prediction"]["agent"],r["reference"]["agent"]) for r in good),"step_correct":sum(r["prediction"]["step"]==r["reference"]["step"] for r in good),"joint_correct":sum(all(field_matches(r,k) for k in ["agent","step"]) for r in good),"http_seconds_sum":sum(c.get("seconds",0) for c in calls),"evaluation_seconds_sum":sum(r["seconds"] for r in results),"per_trace_mean_seconds":statistics.mean(times) if times else None,"per_trace_median_seconds":statistics.median(times) if times else None,"subscription_cost_usd":None}
  save("status",out);return out
 async def main():
  os.environ.update(WW_API_ENDPOINT="https://opencode.ai/inference/go/openai/v1/chat/completions",WW_API_MODEL="deepseek-v4.1-flash",WW_PROVIDER="go",WW_REQUEST_CONCURRENCY="4")

@@ -1,4 +1,5 @@
 """Prepare verified pool-size rows and persist connector-writer receipts."""
+from ww_scoring import agent_matches, field_matches
 import argparse,json,time,hashlib
 from pathlib import Path
 from run_accounting import identity,breakdown,HEADERS as COST_HEADERS
@@ -19,7 +20,7 @@ def snapshot(n):
    rec=p.parent/'langfuse-receipt.json'
    if rec.exists():
     info=json.loads(rec.read_text());verified+=info.get('verified') is True and info.get('fingerprint')==hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest()
-  size=len(rs);coverage.append(size);metrics.extend([sum(r['prediction']['agent']==r['reference']['agent'] for r in rs)/size if size else 'TBD',sum(r['prediction']['step']==r['reference']['step'] for r in rs)/size if size else 'TBD']);joint.append(sum(r['prediction']['agent']==r['reference']['agent'] and r['prediction']['step']==r['reference']['step'] for r in rs)/size if size else 'TBD')
+  size=len(rs);coverage.append(size);metrics.extend([sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) for r in rs)/total if size else 'TBD',sum(r['prediction']['step']==r['reference']['step'] for r in rs)/total if size else 'TBD']);joint.append(sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) and r['prediction']['step']==r['reference']['step'] for r in rs)/total if size else 'TBD')
  for p in root.glob('**/calls/*.json'):
   try:r=json.loads(p.read_text())
   except (ValueError,OSError):continue

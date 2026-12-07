@@ -1,4 +1,5 @@
 """One fixed judge-count series: three-case smoke gate, full WW, bounded retries."""
+from ww_scoring import agent_matches, field_matches
 import sys,json,time,subprocess,hashlib
 from pathlib import Path
 import pandas as pd
@@ -22,7 +23,7 @@ def stats():
    if receipt.exists():
     info=json.loads(receipt.read_text());verified+=info.get('verified') is True and info.get('fingerprint')==hashlib.sha256(json.dumps(data,sort_keys=True).encode()).hexdigest()
   ok=[r for r in records if r['status']=='ok']
-  output.append({'subset':subset,'expected':total,'completed':len(records),'valid':len(ok),'verified':verified,'agent_correct':sum(r['prediction']['agent']==r['reference']['agent'] for r in ok),'step_correct':sum(r['prediction']['step']==r['reference']['step'] for r in ok),'joint_correct':sum(r['prediction']['agent']==r['reference']['agent'] and r['prediction']['step']==r['reference']['step'] for r in ok)})
+  output.append({'subset':subset,'expected':total,'completed':len(records),'valid':len(ok),'verified':verified,'agent_correct':sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) for r in ok),'step_correct':sum(r['prediction']['step']==r['reference']['step'] for r in ok),'joint_correct':sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) and r['prediction']['step']==r['reference']['step'] for r in ok)})
  return output
 state(phase='pilot_three')
 rc=subprocess.call(CMD+['--pilot-three'],cwd=ROOT)

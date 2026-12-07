@@ -19,7 +19,7 @@ def snapshot(kind,method):
   row=d['rows'][0];sums,missing,cost=stage_costs(root)
   row[3]='05.12.2026';row[5]=f'full trace; no tools; {"authors All-at-Once; no GT" if method=="authors" else "AutoJudge2+aggregator per-trace"}';row[6]=judges;row[7]='—' if method=='authors' else MODEL;row[9]='—' if method=='authors' else MODEL;row[10]='authors Agent Name/Step Number (0-based)' if method=='authors' else 'agent, step, reason (1-based)'
   row[24]=sums['pool'];row[25]=sums['judges'];row[26]=sums['aggregator'];row[27]=0;row[28]='Missing cost per stage: '+json.dumps(missing)+'; no summarization or DB calls'
-  row[18]=f'{method}; FULL original trace, no tools, no summaries, no GT. Same canonical input hashes across methods. '+f'Hand{n[0]["valid"]}/58 Algo{n[1]["valid"]}/126; LF verified={sum(x["verified"] for x in n)}; phase={status["phase"]}; t0 reasoninglow max65536. WW exact metrics over fixed planned denominators. Authors step0-based normalized+1; AutoJudge1-based. All retained retries included; wall includes waits, HTTP sum is not latency. Context errors={context}.'
+  row[18]=f'{method}; FULL original trace, no tools, no summaries, no GT. Same canonical input hashes across methods. '+f'Hand{n[0]["valid"]}/58 Algo{n[1]["valid"]}/126; LF verified={sum(x["verified"] for x in n)}; phase={status["phase"]}; t0 reasoninglow max65536. WW normalized-agent/exact-step metrics over fixed planned denominators. Authors step0-based normalized+1; AutoJudge1-based. All retained retries included; wall includes waits, HTTP sum is not latency. Context errors={context}.'
  else:
   trail_tracker.ROOT=root;trail_tracker.RUN_ID=rid;trail_tracker.STATUS=BASE/(tag+'-status.json');d=trail_tracker.snapshot()
   for i,row in enumerate(d['rows']):

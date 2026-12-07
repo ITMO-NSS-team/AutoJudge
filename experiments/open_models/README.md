@@ -336,3 +336,19 @@ focused/nonrepeated retrieval. Provider and generated pools also differ, so
 this comparison does not isolate a causal effect of brevity or provider.
 See the committed `deepseek-hand-repeat-audit.json` and
 `deepseek-brevity-prompt-audit.json` for counts and exact added instructions.
+
+## WW normalized scoring (December 7 amendment)
+
+All WW model/provider conditions use `ww_scoring.py` (`ww-agent-normalized-v1`).
+It normalizes Unicode compatibility characters, case and whitespace/underscore/
+hyphen spelling, plus allowlisted message-role qualifiers such as `(thought)`,
+`(termination condition)` and `(-> WebSurfer)` attached to the sender's name.
+It does not fuzzy-match roles, remove `_Expert`, merge different experts, infer
+blame from the reason, or change step indexes. Agent Accuracy and Joint use the
+same policy; Step Accuracy remains exact. Invalid results remain wrong and
+planned denominators remain fixed; pilots use their explicitly selected sizes.
+Original predictions and Langfuse fingerprints stay unchanged. The rescoring
+audit retains strict and normalized metrics and every newly matched prediction.
+`recalculate_sheet_metrics.py` audits all registered rows in a live connector
+manifest, including unchanged TRAIL/Pumpkin benchmark scorers and cost/timing
+backfill. It never writes Google Sheets or sends model requests itself.

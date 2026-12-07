@@ -1,4 +1,5 @@
 """Pinned WW authors All-at-Once, Qwen/OpenRouter, paired raw/summary inputs."""
+from ww_scoring import agent_matches, field_matches
 import argparse,asyncio,hashlib,json,os,time,subprocess,re
 import pandas as pd
 import httpx
@@ -34,7 +35,7 @@ def status(mode,phase,started,**extra):
   rs=[json.loads(p.read_text()) for p in (root/subset).glob("*/result.json")]
   receipts=[json.loads(p.read_text()) for p in (root/subset).glob("*/langfuse-receipt.json")]
   good=[r for r in rs if r["status"]=="ok"]
-  groups.append({"subset":subset,"planned":n,"observed":len(rs),"valid":len(good),"verified":sum(r.get("verified",False) and r.get("run_id")==rid for r in receipts),"agent_correct":sum(r["prediction"]["agent"]==r["reference"]["agent"] for r in good),"step_correct":sum(r["prediction"]["step"]==r["reference"]["step"] for r in good),"joint_correct":sum(all(r["prediction"][k]==r["reference"][k] for k in ["agent","step"]) for r in good)})
+  groups.append({"subset":subset,"planned":n,"observed":len(rs),"valid":len(good),"verified":sum(r.get("verified",False) and r.get("run_id")==rid for r in receipts),"agent_correct":sum(agent_matches(r["prediction"]["agent"],r["reference"]["agent"]) for r in good),"step_correct":sum(r["prediction"]["step"]==r["reference"]["step"] for r in good),"joint_correct":sum(all(field_matches(r,k) for k in ["agent","step"]) for r in good)})
  for p in root.glob("**/calls/*.json"):calls.append(json.loads(p.read_text()))
  s={"phase":phase,"run_id":rid,"started":started,"updated":time.time(),"wall_seconds":time.time()-started,"counts":groups,"http_seconds_sum":sum(c.get("seconds",0) for c in calls),**extra};engine.dump(BASE/(tag+"-status.json"),s);return s
 async def launch(mode):

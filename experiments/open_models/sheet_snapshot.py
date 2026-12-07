@@ -1,4 +1,5 @@
 """Prepare metrics for a verified native Sheets update; does not claim to sync."""
+from ww_scoring import agent_matches, field_matches
 from pathlib import Path
 import json,time,collections,hashlib
 BASE=Path(__file__).resolve().parent
@@ -12,7 +13,7 @@ for model,artifact,mode in CONFIG:
    try:r=json.loads(p.read_text())
    except (ValueError,OSError):continue
    if r['status']=='ok':results.append(r)
-  valid=len(results);coverage.append(f'{sub}:{valid}/{n}');metrics.extend([sum(r['prediction']['agent']==r['reference']['agent'] for r in results)/valid if valid else 'TBD',sum(r['prediction']['step']==r['reference']['step'] for r in results)/valid if valid else 'TBD'])
+  valid=len(results);coverage.append(f'{sub}:{valid}/{n}');metrics.extend([sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) for r in results)/n if valid else 'TBD',sum(r['prediction']['step']==r['reference']['step'] for r in results)/n if valid else 'TBD'])
  for p in root.glob('**/calls/*.json'):
   try:r=json.loads(p.read_text())
   except (ValueError,OSError):continue
@@ -32,7 +33,7 @@ for model,artifact,mode in CONFIG:
 for n in [3,4,5]:
  root=BASE/'artifacts/deepseek__deepseek-v4.1-flash'/f'judges-{n}';metrics=[];cover=[]
  for sub in ['hand','algo']:
-  rs=[json.loads(p.read_text()) for p in (root/sub).glob('*/result.json')];ok=[r for r in rs if r['status']=='ok'];cover.append(len(ok));metrics.extend([sum(r['prediction']['agent']==r['reference']['agent'] for r in ok)/len(ok) if ok else 'TBD',sum(r['prediction']['step']==r['reference']['step'] for r in ok)/len(ok) if ok else 'TBD'])
+  rs=[json.loads(p.read_text()) for p in (root/sub).glob('*/result.json')];ok=[r for r in rs if r['status']=='ok'];cover.append(len(ok));metrics.extend([sum(agent_matches(r['prediction']['agent'],r['reference']['agent']) for r in ok)/len(rs) if rs else 'TBD',sum(r['prediction']['step']==r['reference']['step'] for r in ok)/len(rs) if rs else 'TBD'])
  rows.append(['WW: technical pilot','Локальные артефакты','pilot only','02.12.2026','Codex',f'summary + DB; {n} judges + aggregator',*(['deepseek/deepseek-v4.1-flash']*3),'agent, step, reason',*metrics,'TBD','TBD','Пилот',f'Только технический пилот: Hand n={cover[0]}, Algo n={cover[1]}. Не benchmark estimate.','TBD','TBD'])
 (BASE/'pending-sheet-update.json').write_text(json.dumps({'created':time.time(),'spreadsheet_id':'1jWXFDv6ibrJKOtpyKkrcg-KFDa9iKHLO6m7GqnQPUZs','tab':'WW','headers_must_be_read_before_write':True,'status':'pending_connector_access','rows':rows},ensure_ascii=False,indent=2))
 print('prepared',len(rows),'rows')

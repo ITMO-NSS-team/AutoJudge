@@ -1,4 +1,5 @@
 """Read-only verified snapshots for current three runs; connector handles Sheets."""
+from ww_scoring import agent_matches, field_matches
 import json,hashlib,collections
 from pathlib import Path
 BASE=Path(__file__).resolve().parent
@@ -18,7 +19,7 @@ def snapshot():
   planned={'hand':58} if tag.startswith('deepseek') else {'hand':58,'algo':126}
   groups={}
   for sub,n in planned.items():
-   good=[r for r in rs if r['subset']==sub and r['status']=='ok'];groups[sub]={'planned':n,'observed':sum(r['subset']==sub for r in rs),'valid':len(good),**{k:sum(all(r['prediction'][x]==r['reference'][x] for x in keys) for r in good)/n for k,keys in [('agent',['agent']),('step',['step']),('joint',['agent','step'])]}}
+   good=[r for r in rs if r['subset']==sub and r['status']=='ok'];groups[sub]={'planned':n,'observed':sum(r['subset']==sub for r in rs),'valid':len(good),**{k:sum(all(field_matches(r,x) for x in keys) for r in good)/n for k,keys in [('agent',['agent']),('step',['step']),('joint',['agent','step'])]}}
   ready=len(rs)==sum(planned.values()) and all(r['status']=='ok' for r in rs) and len(receipts)==len(rs) and all(receipts)
   out.append({'tag':tag,'run_id':status['run_id'],'phase':status['phase'],'ready':ready,'groups':groups,'verified':sum(receipts),'cost':dict(cost),'split_cost':dict(by_split),'tokens':tok,'http_seconds':http,'wall_seconds':status['wall_seconds'],'missing_cost_calls':missing})
  return out
