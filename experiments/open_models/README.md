@@ -352,3 +352,23 @@ audit retains strict and normalized metrics and every newly matched prediction.
 `recalculate_sheet_metrics.py` audits all registered rows in a live connector
 manifest, including unchanged TRAIL/Pumpkin benchmark scorers and cost/timing
 backfill. It never writes Google Sheets or sends model requests itself.
+
+## TRAIL DeepSeek on OpenCode Go (December7)
+
+`trail_deepseek_go.py run` reuses TrailRunner with the same frozen148 TRAIL
+summaries (GAIA117+SWE31), original span retrieval and taxonomy/schema as the GLM
+summary+DB condition. All models in the generated2 judges+aggregator graph are
+DeepSeek-v4.1-Flash on the explicit OpenCode Go endpoint; temperature0, reasoning
+enabled, max_output_tokens65536 (same cap as the prior TRAIL condition), per-trace
+pools and sequential traces with parallel judges. Pilot2GAIA+1SWE and a forced
+DB model→tool→Langfuse read-back gate full processing. Up to3 failed-only full
+passes retain prior attempts. Source summary hashes and DB trace isolation are
+checked before model calls; no summaries are regenerated. The tmux session is
+`icde-trail-deepseek-go`. Run identity/protocol/status/input audit have the prefix
+`trail-deepseek-go-summary-db-judges-2-20261207`.
+
+`status` is a read-only timing/usage snapshot; `tracker` uses the upstream TRAIL
+scorer and emits rows for the live Google connector. Costs use OpenCode list_cost
+as≈USD equivalent, exclude summary generation/preflight, and include retained
+retries and stage breakdown. Missing usage is explicit. Series wall time,
+per-trace mean/median and summed HTTP time are recorded separately.

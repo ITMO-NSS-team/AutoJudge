@@ -205,3 +205,10 @@ Accuracy, original predictions, strict metrics in audit, and planned denominator
 Document ww-agent-normalized-v1 in Sheet notes. Do not repair invalid step indexes
 or use labels to choose aliases. Fill Hand/Algo cost columns from retained split
 calls; count missing usage explicitly. Live user rows/columns still take priority.
+
+Authorized TRAIL DeepSeek summary+DB run: trail_deepseek_go.py, tmux
+icde-trail-deepseek-go. OpenCode Go only; deepseek-v4.1-flash, t0 reasoning enabled,
+2 judges+aggregator per trace, max65536 as prior TRAIL condition. Frozen inputs
+GAIA117/SWE31; pilot3 and forced DB/LF gate before full processing. New unique
+icde-trail run tag, separate from WW/GLM. Initial rows24:25 in test tab; always
+match live run tag+split and live headers. tracker/status never send model calls.
