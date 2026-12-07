@@ -379,3 +379,25 @@ separate cost; never schedule another SWE request. The same run ID and two valid
 GAIA outputs are retained. The corrected gate is3 GAIA; verified DB preflight is
 reused. The original protocol/status and the interruption are retained in the
 `-gaia-only-amendment.json` audit. Interrupted requests may have missing usage.
+
+## TRAIL GAIA: one reused pool
+
+`trail_deepseek_reused.py run` evaluates the same117 GAIA summaries+DB using
+DeepSeek/OpenCode Go, t0, reasoning enabled and2 judges+aggregator. Only pool
+construction changes: one pool is seeded by the first trace in the fixed audited
+GAIA ordering. The prompt forbids seed-specific IDs/claims/verdicts in reusable
+instructions; validation rejects embedded16–64-character hex IDs. The generated
+pool is cached at `_shared/pool/pool.json`; its manifest SHA is checked on every
+trace and retry. A pool cache mismatch stops the run instead of regenerating.
+A separate Langfuse trace verifies the shared construction under the same unique
+run tag; all case traces reference that SHA and never issue pool-generation calls.
+HTTP/structure retries during initial construction are retained; only one valid
+pool is accepted. Three GAIA pilots and a DB/LF preflight gate full processing.
+SWE-bench is never scheduled. Tmux: `icde-trail-deepseek-reused`.
+
+Shared pool cost, tokens and HTTP time are included once in the GAIA tracker row,
+with stage breakdown and separate status accounting. Per-trace latency excludes
+one-time construction; total series wall includes it, telemetry and retries.
+Completed-run wall time stays frozen on read-only status requests. Prior per-trace
+conditions use the extracted default TrailRunner.build_pool with unchanged prompts
+and graph behavior; this subclass overrides only shared-pool preparation/reuse.

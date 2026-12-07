@@ -126,13 +126,16 @@ def main():
             groups,changes=ww_metrics(root,selected);metrics={};split=None
         else:
             split=entry['values'][0].split()[-1];calculated=trail_metrics(root,split) if kind=='trail' else pumpkin_metrics(root,split);metrics=calculated['metrics'];groups={split:{k:calculated[k] for k in ['planned','valid','observed']}};changes=[]
-        aggs=[account[s] for s in groups if s in account];starts=[x for g in aggs for x in g['starts']];ends=[x for g in aggs for x in g['ends']]
+        aggs=[account[s] for s in groups if s in account]
+        shared=account.get('_shared') if 'reused' in rid else None
+        if shared:aggs.append(shared)
+        starts=[x for g in aggs for x in g['starts']];ends=[x for g in aggs for x in g['ends']]
         totals={k:sum(g[k] for g in aggs) for k in ['cost','calls','missing_usage','missing_cost','estimated_calls','input','output','http_seconds']};totals['stages']={k:sum(g['stages'].get(k,0) for g in aggs) for k in ['pool','judges','aggregator','other']}
         totals['wall_seconds']=max(ends)-min(starts) if starts else None
-        if ww and ('hand-summary-db' in rid or 'qwen38-27b-' in rid):
+        if (ww and ('hand-summary-db' in rid or 'qwen38-27b-' in rid)) or 'reused' in rid:
             tag=root.parents[1].name.removeprefix('artifacts-');status=BASE/(tag+'-status.json')
             if status.exists():totals['wall_seconds']=json.loads(status.read_text()).get('wall_seconds',totals['wall_seconds'])
-        subset_cost={s:account[s]['cost']/g['planned'] if s in account else None for s,g in groups.items()}
+        subset_cost={s:(account[s]['cost']+(shared['cost'] if shared and len(groups)==1 else 0))/g['planned'] if s in account else None for s,g in groups.items()}
         out.append({**entry,'kind':kind,'root':str(root),'groups':groups,'changed_matches':changes,'metrics':metrics,'accounting':totals,'split_cost_per_trace':subset_cost,'shared_summary':shared_summary_cost(root,groups,summary_cache) if ww and 'full' not in entry['values'][5].lower() else {'cost':0,'calls':0,'missing_cost':0,'used':False}})
         print(kind,entry['tab'],entry['row'],len(changes),flush=True)
     report={'scoring_version':SCORING_VERSION,'created':time.time(),'pricing_source':'https://openrouter.ai/api/v1/models','price_checked_at':time.time(),'prices_used':{m:p for m,p in prices.items() if m in {Path(r['root']).parent.name.replace('__','/') for r in out}},'rows':out}

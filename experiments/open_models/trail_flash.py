@@ -82,6 +82,15 @@ class TrailRunner(engine.Runner):
     except Exception as e:args={};result={'error':type(e).__name__+': '+str(e)}
     engine.dump(path/'retrieval'/f'{time.time_ns()}.json',{'judge':stage,'arguments':args,'result':result});messages.append({'role':'tool','tool_call_id':tool['id'],'content':json.dumps(result,ensure_ascii=False)})
   raise RuntimeError('Tool round limit reached')
+ async def build_pool(self,path,payload,sub,tid):
+  prompt=engine.P['DEFAULT_POOL_INSTRUCT_EXTENDED'].substitute(taxonomy=T['taxonomy'],judge_output_format=T['output_schema'],examples=engine.P['examples_tools'])
+  prompt+='\nMANDATORY: Return a JSON object {"judges":[...]}, containing exactly 2 intermediate judges and one FINAL_AGGREGATOR with unique names, instructions and mcp_tools. Use table_name trail. Final aggregator must return the supplied TRAIL errors/scores schema, never an agent/step verdict.'
+  for attempt in range(3):
+   pool=engine.parse(await self.agent(path,'pool',prompt,payload,sub,tid,False));pool=pool['judges'] if isinstance(pool,dict) else pool;mids=[x for x in pool if x['name']!='FINAL_AGGREGATOR'];aggs=[x for x in pool if x['name']=='FINAL_AGGREGATOR']
+   if len(mids)==2 and len(aggs)==1 and len({x['name'] for x in pool})==3:break
+   engine.dump(path/f'invalid-pool-{time.time_ns()}.json',pool);prompt+=' CORRECTION: exactly TWO judges and ONE FINAL_AGGREGATOR.'
+  else:raise ValueError('Invalid pool after 3 attempts')
+  return pool
  async def evaluate(self,case):
   sub=case['subset'];tid=case['trace_id'];path=ROOT/sub/tid;rp=path/'result.json'
   if rp.exists():
@@ -93,13 +102,8 @@ class TrailRunner(engine.Runner):
   payload={'query':'Evaluate this agent execution using the TRAIL taxonomy. Locate errors by their original span_id, not a step number.','history_for_evaluating':summary,'table_name':'trail','valid_span_ids':case['spans']}
   engine.dump(path/'input.json',payload)
   try:
-   prompt=engine.P['DEFAULT_POOL_INSTRUCT_EXTENDED'].substitute(taxonomy=T['taxonomy'],judge_output_format=T['output_schema'],examples=engine.P['examples_tools'])
-   prompt+='\nMANDATORY: Return a JSON object {"judges":[...]}, containing exactly 2 intermediate judges and one FINAL_AGGREGATOR with unique names, instructions and mcp_tools. Use table_name trail. Final aggregator must return the supplied TRAIL errors/scores schema, never an agent/step verdict.'
-   for attempt in range(3):
-    pool=engine.parse(await self.agent(path,'pool',prompt,payload,sub,tid,False));pool=pool['judges'] if isinstance(pool,dict) else pool;mids=[x for x in pool if x['name']!='FINAL_AGGREGATOR'];aggs=[x for x in pool if x['name']=='FINAL_AGGREGATOR']
-    if len(mids)==2 and len(aggs)==1 and len({x['name'] for x in pool})==3:break
-    engine.dump(path/f'invalid-pool-{time.time_ns()}.json',pool);prompt+=' CORRECTION: exactly TWO judges and ONE FINAL_AGGREGATOR.'
-   else:raise ValueError('Invalid pool after 3 attempts')
+   pool=await self.build_pool(path,payload,sub,tid)
+   mids=[x for x in pool if x['name']!='FINAL_AGGREGATOR'];aggs=[x for x in pool if x['name']=='FINAL_AGGREGATOR']
    engine.dump(path/'pool.json',pool)
    outputs=await asyncio.gather(*[self.agent(path,f'judge-{i}',j['instructions'],payload,sub,tid) for i,j in enumerate(mids)])
    findings=[{'node_name':j['name'],'node_role':j['instructions'],'output':o} for j,o in zip(mids,outputs)];engine.dump(path/'findings.json',findings)

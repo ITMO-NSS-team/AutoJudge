@@ -217,3 +217,12 @@ TRAIL DeepSeek scope override: user explicitly excluded SWE-bench. Only117 GAIA
 remain active, pilot3GAIA, same run tag and existing successes. One completed SWE
 pilot is cancelled/excluded, retained in test sheet; do not resume its31-case run.
 Use -gaia-only-amendment.json for original settings, cancelled cost and interruption.
+
+2026-12-08: user requested GAIA117 with one reused2+1 pool. Use
+trail_deepseek_reused.py / tmux icde-trail-deepseek-reused, OpenCode Go DeepSeek,
+summary+DB t0 reasoning enabled max65536. First fixed-order GAIA summary is the
+seed, never labels; shared instructions must not hardcode seed IDs/claims. Cache
+SHA and LF receipt under _shared/pool; count its calls/tokens/cost exactly once.
+No pool regeneration on per-trace errors/resume. SWE remains excluded. Initial
+partial row24; resolve by new run tag, not historical row numbers. After verified
+117/117 completion promote to TRAIL; keep the per-trace run separate.
