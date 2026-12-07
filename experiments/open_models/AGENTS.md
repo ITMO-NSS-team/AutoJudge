@@ -177,3 +177,24 @@ length`; numeric context limit remains unknown. Read-only monitor reports stalls
 reconcile_zai_limits.py: marks confirmed native400/413 input-limit failures and
 verifies amended Langfuse receipts; never sends model calls or truncates input.
 FullRunner skips these flagged failed cases on resume, retaining denominator.
+
+2026-12-07 audit: ten current Z.ai experiment rows refreshed and native read-back
+verified in «Тестовые и неполные»; no newly fully valid row to promote. Main tabs
+preserved. dec07-audit-status.json / dec07-sheet-sync-status.json record snapshot.
+Native Langfuse server sample read-back succeeded for all six conditions.
+Latest Z.ai429 body is code1310 `Weekly/Monthly Limit Exhausted`, reset string
+2026-12-07 23:56:12 without timezone. This is subscription quota exhaustion, not
+just concurrent requests. Do not claim increasing concurrency fixes it or silently
+switch providers. WW authors pilot_failed (1 valid/3 observed), TRAIL authors
+finished_with_context_limits (139 valid/148 observed,9 input limits); four other
+series remain incomplete and quota-blocked. Snapshot valid totals: AutoJudge WW126,
+TRAIL117,Pumpkin84; Pumpkin authors6=115. Failed/unprocessed counts in tracker notes.
+
+2026-12-07 user preference: subscription cost columns should contain approximate
+API-equivalent USD, not only unknown. Prefer OpenCode usage.opencode.list_cost;
+otherwise exact-model public prices × recorded input/output/cache tokens. Prefix
+estimates with≈$, disclose source/date and missing usage, and do not call them
+actual subscription payments. Do not double-count reasoning completion tokens.
+Use subscription_cost_estimates.py. No usage at all means no defensible estimate.
+Fresh Hand repeat and Qwen author baselines are documented in README.md; their
+protocols and exact-vs-diagnostic scoring must remain distinct.

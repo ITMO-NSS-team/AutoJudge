@@ -294,3 +294,45 @@ condition tag contains authors6, artifacts use judges-6, tmux is
 zai-full-pumpkin-authors6. AutoJudge2+1 continues unchanged. This selection comes
 from current source configs, rather than assuming the catalog's10 metrics is the
 main baseline. The three extra error/tool prompts come from all_prompts_v2.py.
+
+## December 7: fresh Hand repeat and WW author baselines
+
+`deepseek_hand_go.py` runs58 Hand traces sequentially through OpenCode Go Plus
+with frozen summaries, PostgreSQL retrieval, per-trace2 judges+aggregator,
+temperature0 and reasoning enabled. It gates processing on3 pilot responses and
+verified Langfuse exports. `finish_deepseek_hand_go.py` waits for this pass and
+performs at most2 failed-only passes, preserving attempts and the run identity.
+`qwen_ww_authors.py raw|summary` runs the pinned WW All-at-Once author judge
+through OpenRouter on58 Hand+126 Algo. Raw mode renders every original history
+content entry using the author's dialogue serializer; summary mode substitutes
+frozen summaries. Both have1 judge, no aggregator/tools, temperature0 and
+reasoning enabled/low. Parser adaptation removes Markdown bold delimiters only;
+zero-based author steps are normalized once. Invalid predictions are retained
+and scored wrong. Failed retries send new requests; valid cached outputs are reused.
+
+Run either script in tmux from this worktree using `.venv/bin/python`; credentials
+are read from the existing private environment files, never committed here.
+`current_run_snapshot.py` checks receipt fingerprints/run tags and computes the
+metrics used for Sheet promotion. It does not authenticate to Google or publish
+cells in the background. Per-trace seconds, series wall time and summed HTTP time
+have different boundaries; HTTP time overlaps parallel judges, and series wall
+includes telemetry, pauses and restarts. A parser-only cached recovery's result
+seconds measure recovery, not original model latency; original calls/attempts
+remain the authoritative timing record.
+
+`subscription_cost_estimates.py` estimates subscription API-equivalent USD from
+OpenCode `usage.opencode.list_cost`, otherwise recorded tokens and current public
+pricing for the exact model. Display estimates with≈$, disclose missing usage,
+exclude summaries and retain retries. These are not subscription payments.
+
+The Hand repeat has29/58 exact agent matches (50%), compared with32/58 (55.17%)
+in the historical mixed-provider run. All58 input payloads are identical. Four
+new predictions append parenthesized labels to Orchestrator; removing them only
+as a diagnostic yields33/58, not the primary exact-match metric. The historical
+run used original prompts on56 final Hand traces and brevity prompts on2; the
+new run uses brevity prompts on all58. Brevity adds caps of160 words per generated
+judge instruction,150 per finding and120 per aggregator reason, and asks for
+focused/nonrepeated retrieval. Provider and generated pools also differ, so
+this comparison does not isolate a causal effect of brevity or provider.
+See the committed `deepseek-hand-repeat-audit.json` and
+`deepseek-brevity-prompt-audit.json` for counts and exact added instructions.
