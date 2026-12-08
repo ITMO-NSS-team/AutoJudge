@@ -247,3 +247,5 @@ per-trace generated pool, DeepSeek/OpenCode Go t0 reasoning enabled max65536.
 Use trail_deepseek_single.py, tmux icde-trail-deepseek-1; no SWE requests and no
 reused pool. Initial partial row24; match unique new run tag and current headers.
 WW1+1 stays active. Promote to TRAIL only after117 valid, LF-verified outputs.
+
+2026-12-08 Algo2+1 completion: ww_deepseek_algo_two.py, tmux icde-ww-deepseek-algo-2. Only126 Algo, no Hand inference. Fresh unique tag, same frozen summary+DB/OpenCode Go/t0/reasoning/max1M/per-trace. Once fully LF-verified, merge into original completed Hand2+1 row by Hand tag; preserve Hand metrics and both real source tags. Sum split cost/tokens/HTTP and active wall durations, exclude calendar gap. Store active ww-split-sources.json only after Sheet read-back so future audits retain separate roots. Partial row currently11; resolve actual tag/live headers.

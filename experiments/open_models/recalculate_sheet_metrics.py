@@ -113,17 +113,31 @@ def main():
     manifest=json.loads((BASE/'recalculation-sheet-manifest.json').read_text());registry=json.loads((BASE/'icde-run-registry.json').read_text());roots={v['run_id']:BASE/k for k,v in registry.items()}
     prices={m['id']:m['pricing'] for m in httpx.get('https://openrouter.ai/api/v1/models',timeout=40).json()['data']}
     accounting={};summary_cache={};out=[]
+    sources_path=BASE/'ww-split-sources.json'
+    split_manifest=json.loads(sources_path.read_text()) if sources_path.exists() else {}
     for entry in manifest:
         rid=entry['values'][2];root=roots[rid];ww='датасет' in entry['headers'];kind='ww' if ww else 'trail' if entry['values'][0].startswith('TRAIL') else 'pumpkin'
         if root not in accounting:accounting[root]=call_accounting(root,prices)
         account=accounting[root]
+        split_sources=split_manifest.get(rid,{}).get('split_sources',{}) if split_manifest.get(rid,{}).get('active') else {}
+        if split_sources:
+            account={}
+            for sub,source in split_sources.items():
+                source_root=BASE/source['root']
+                if source_root not in accounting:accounting[source_root]=call_accounting(source_root,prices)
+                account[sub]=accounting[source_root][sub]
         if ww:
             label=entry['values'][0]
             if 'technical pilot' in label:selected={s:len(list((root/s).glob('*/result.json'))) for s in ['hand','algo']}
             elif 'timing sample' in label:selected={'hand':5,'algo':5}
             elif 'hand-summary-db' in rid:selected={'hand':58}
             else:selected={'hand':58,'algo':126}
-            groups,changes=ww_metrics(root,selected);metrics={};split=None
+            if split_sources:
+                groups={};changes=[]
+                for sub,source in split_sources.items():
+                    sg,sc=ww_metrics(BASE/source['root'],{sub:source['planned']});groups.update(sg);changes.extend(sc)
+            else:groups,changes=ww_metrics(root,selected)
+            metrics={};split=None
         else:
             split=entry['values'][0].split()[-1];calculated=trail_metrics(root,split) if kind=='trail' else pumpkin_metrics(root,split);metrics=calculated['metrics'];groups={split:{k:calculated[k] for k in ['planned','valid','observed']}};changes=[]
         aggs=[account[s] for s in groups if s in account]
@@ -135,8 +149,10 @@ def main():
         if (ww and ('hand-summary-db' in rid or 'qwen38-27b-' in rid)) or 'reused' in rid:
             tag=root.parents[1].name.removeprefix('artifacts-');status=BASE/(tag+'-status.json')
             if status.exists():totals['wall_seconds']=json.loads(status.read_text()).get('wall_seconds',totals['wall_seconds'])
+        if split_sources:
+            totals['wall_seconds']=sum(json.loads((BASE/(source['tag']+'-status.json')).read_text())['wall_seconds'] for source in split_sources.values())
         subset_cost={s:(account[s]['cost']+(shared['cost'] if shared and len(groups)==1 else 0))/g['planned'] if s in account else None for s,g in groups.items()}
-        out.append({**entry,'kind':kind,'root':str(root),'groups':groups,'changed_matches':changes,'metrics':metrics,'accounting':totals,'split_cost_per_trace':subset_cost,'shared_summary':shared_summary_cost(root,groups,summary_cache) if ww and 'full' not in entry['values'][5].lower() else {'cost':0,'calls':0,'missing_cost':0,'used':False}})
+        out.append({**entry,'kind':kind,'root':str(root),'split_sources':split_sources,'groups':groups,'changed_matches':changes,'metrics':metrics,'accounting':totals,'split_cost_per_trace':subset_cost,'shared_summary':shared_summary_cost(root,groups,summary_cache) if ww and 'full' not in entry['values'][5].lower() else {'cost':0,'calls':0,'missing_cost':0,'used':False}})
         print(kind,entry['tab'],entry['row'],len(changes),flush=True)
     report={'scoring_version':SCORING_VERSION,'created':time.time(),'pricing_source':'https://openrouter.ai/api/v1/models','price_checked_at':time.time(),'prices_used':{m:p for m,p in prices.items() if m in {Path(r['root']).parent.name.replace('__','/') for r in out}},'rows':out}
     (BASE/'sheet-metrics-recalculation.json').write_text(json.dumps(report,ensure_ascii=False,indent=2));print('DONE',len(out),flush=True)

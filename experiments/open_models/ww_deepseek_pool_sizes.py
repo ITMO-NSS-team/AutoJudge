@@ -9,6 +9,7 @@ from ww_scoring import SCORING_VERSION,agent_matches
 from pool_size_tracker import HEADERS
 BASE=engine.BASE
 MODEL='deepseek/deepseek-v4.1-flash'
+DATASETS=[('hand','Hand-Crafted.parquet',58),('algo','Algorithm-Generated.parquet',126)]
 
 def paths(n):
     tag=f'ww-deepseek-go-summary-db-judges-{n}-20261208'
@@ -17,7 +18,7 @@ def paths(n):
 
 def stats(n,phase=None,started=None,**extra):
     tag,root,rid=paths(n);p=BASE/(tag+'-status.json');old=json.loads(p.read_text()) if p.exists() else {};start=started or old.get('started',time.time());groups={};project=None
-    for sub,total in [('hand',58),('algo',126)]:
+    for sub,_,total in DATASETS:
         results=[];verified=0;lat=[];strict_agent=strict_joint=aa=sa=ja=0
         for f in (root/sub).glob('*/result.json'):
             r=json.loads(f.read_text());results.append(r);rp=f.parent/'langfuse-receipt.json'
@@ -43,7 +44,7 @@ async def launch(n):
     os.environ.update(WW_API_ENDPOINT='https://opencode.ai/inference/go/openai/v1/chat/completions',WW_API_MODEL='deepseek-v4.1-flash',WW_PROVIDER='go',WW_REQUEST_CONCURRENCY='4')
     engine.ART=root.parents[1];engine.REASONING_ENABLED=True;engine.REASONING_EFFORT=None;engine.NO_REASONING=False;engine.STRUCTURED_OUTPUTS=False;engine.MAX_OUTPUT_TOKENS=1000000;engine.RETRY_FAILED=True
     cases=[];audit=[]
-    for sub,fn,total in [('hand','Hand-Crafted.parquet',58),('algo','Algorithm-Generated.parquet',126)]:
+    for sub,fn,total in DATASETS:
         df=pd.read_parquet(BASE/'data'/fn);assert len(df)==total
         for _,row in df.iterrows():
             tid=str(row['question_ID']);sp=BASE/'summaries'/sub/(tid+'.json');s=json.loads(sp.read_text());ids=[f'{tid}_{i}' for i in range(1,len(row['history'])+1)];assert [step['state_id'] for step in s['steps']]==ids
@@ -52,7 +53,7 @@ async def launch(n):
             cases.append((sub,row));audit.append({'subset':sub,'trace_id':tid,'summary_sha256':engine.sha(sp),'steps':len(ids)})
     engine.dump(BASE/(tag+'-input-audit.json'),audit)
     status_path=BASE/(tag+'-status.json');started=json.loads(status_path.read_text())['started'] if status_path.exists() else time.time()
-    engine.dump(BASE/(tag+'-protocol.json'),{'run_id':rid,'conference':'ICDE','model':MODEL,'api_model':os.environ['WW_API_MODEL'],'provider':'OpenCode Go Plus','endpoint':os.environ['WW_API_ENDPOINT'],'temperature':0,'reasoning':{'enabled':True},'max_output_tokens':1000000,'intermediate_judges':n,'aggregators':1,'pool':'per-trace','access':'frozen summary+PostgreSQL DB tool','counts':{'hand':58,'algo':126},'trace_concurrency':1,'max_requests_per_process':4,'judge_concurrency':'parallel up to request slots;6-judge condition queues beyond4 slots','parallel_conditions':([3,6] if n in [3,6] else [1]),'comparison_judge_counts':[1,3,6],'pilot':'2 Hand+1 Algo, up to2 passes; LF output/fingerprint/tags gate full run','full_trace_passes':3,'http_attempts':3,'tool_rounds':10,'pool_validation_attempts':3,'scoring':SCORING_VERSION+' agent+joint, exact step; fixed denominators, invalid outputs wrong; strict counts retained','input_audit_sha256':engine.sha(BASE/(tag+'-input-audit.json')),'runner_sha256':engine.sha(BASE/'run.py'),'taxonomy_schema_sha256':engine.sha(engine.ROOT/'src/autojudge/meta_agents/prompts/output_schema_prompts/ww_bench.py'),'summarization':'frozen existing inputs, generation excluded from cost/time','timing':'per-trace successful attempt includes pool+judges+aggregator+DB/retries; series wall includes pilot and retries, queue/LF; HTTP sum overlaps parallel judges, excludes slot waiting','cost':'API-equivalent usage.opencode.list_cost, not subscription payment; all retained calls incl failed/retried, stage breakdown; missing usage explicit','resume':'successful answers preserved; each failed-only retry can generate a new per-trace pool, as in prior WW condition'})
+    engine.dump(BASE/(tag+'-protocol.json'),{'run_id':rid,'conference':'ICDE','model':MODEL,'api_model':os.environ['WW_API_MODEL'],'provider':'OpenCode Go Plus','endpoint':os.environ['WW_API_ENDPOINT'],'temperature':0,'reasoning':{'enabled':True},'max_output_tokens':1000000,'intermediate_judges':n,'aggregators':1,'pool':'per-trace','access':'frozen summary+PostgreSQL DB tool','counts':{sub:total for sub,_,total in DATASETS},'trace_concurrency':1,'max_requests_per_process':4,'judge_concurrency':'parallel up to request slots;6-judge condition queues beyond4 slots','parallel_conditions':([3,6] if n in [3,6] else [n]),'comparison_judge_counts':[1,2,3,6],'pilot':('2 Hand+1 Algo' if len(DATASETS)==2 else '3 '+DATASETS[0][0])+', up to2 passes; LF output/fingerprint/tags gate full run','full_trace_passes':3,'http_attempts':3,'tool_rounds':10,'pool_validation_attempts':3,'scoring':SCORING_VERSION+' agent+joint, exact step; fixed denominators, invalid outputs wrong; strict counts retained','input_audit_sha256':engine.sha(BASE/(tag+'-input-audit.json')),'runner_sha256':engine.sha(BASE/'run.py'),'taxonomy_schema_sha256':engine.sha(engine.ROOT/'src/autojudge/meta_agents/prompts/output_schema_prompts/ww_bench.py'),'summarization':'frozen existing inputs, generation excluded from cost/time','timing':'per-trace successful attempt includes pool+judges+aggregator+DB/retries; series wall includes pilot and retries, queue/LF; HTTP sum overlaps parallel judges, excludes slot waiting','cost':'API-equivalent usage.opencode.list_cost, not subscription payment; all retained calls incl failed/retried, stage breakdown; missing usage explicit','resume':'successful answers preserved; each failed-only retry can generate a new per-trace pool, as in prior WW condition'})
     runner=engine.Runner(dotenv_values('/home/alina/.config/autojudge/provider-keys.env')['OPENCODE_API_KEY'],MODEL)
     assert runner.endpoint==os.environ['WW_API_ENDPOINT'] and runner.api_model=='deepseek-v4.1-flash'
     async def evaluate(sub,row,phase):
@@ -61,7 +62,7 @@ async def launch(n):
         stats(n,phase,started,current={'subset':sub,'trace_id':str(row['question_ID'])})
         await runner.trace(sub,row,n)
         print(json.dumps(stats(n,phase,started)),flush=True)
-    pilot=[c for c in cases if c[0]=='hand'][:2]+[c for c in cases if c[0]=='algo'][:1]
+    pilot=([c for c in cases if c[0]=='hand'][:2]+[c for c in cases if c[0]=='algo'][:1]) if len(DATASETS)==2 else cases[:3]
     try:
         for _ in range(2):
             for sub,row in pilot:await evaluate(sub,row,'pilot_three')
@@ -79,9 +80,15 @@ async def launch(n):
     finally:await runner.client.aclose()
 
 def tracker(n):
-    s=stats(n);h=s['counts']['hand'];a=s['counts']['algo'];groups=[h,a];known=any(g['api_equivalent_usd'] is not None for g in groups);cost=sum(g['api_equivalent_usd'] or 0 for g in groups);stages={stage:sum(g['stage_cost_api_equivalent_usd'].get(stage,0) for g in groups) for stage in ['pool','judges','aggregator']};complete=all(g['valid']==g['verified']==g['planned'] for g in groups)
-    notes=f"{s['phase']}; Hand valid{h['valid']}/58 observed{h['observed']}; Algo valid{a['valid']}/126 observed{a['observed']}; LF verified{h['verified']+a['verified']}/184. OpenCode Go DeepSeek t0 reasoning enabled; {n}+1 per-trace; max1M, frozen summary+DB. {SCORING_VERSION}; fixed denominators58/126, errors wrong. Strict AA Hand{h['strict_agent_correct']}/58, Algo{a['strict_agent_correct']}/126. HTTP sum overlaps parallel requests; wall includes LF/pilot/retries. Cost≈USD list_cost, not subscription payment; excludes summarization. Missing cost calls{h['missing_cost_calls']+a['missing_cost_calls']}. Fresh independent run; prior2+1 answers not reused."
-    row=['Who&When Hand58+Algo126',s['project_name'] or 'Langfuse: trace pending',s['run_id'],'08.12.2026','Codex',f'OpenCode Go; summary+DB; per-trace;{n} judges+aggregator',n,MODEL,MODEL,MODEL,'agent, step, reason',h['agent_correct']/58,h['step_correct']/58,a['agent_correct']/126,a['step_correct']/126,cost if known else 'TBD',cost/184 if known else 'TBD',s['wall_seconds']/86400,notes,sum(g['input_tokens'] for g in groups),sum(g['output_tokens'] for g in groups),h['joint_correct']/58,a['joint_correct']/126,sum(g['http_seconds_sum'] for g in groups)/86400,*(stages[k] if known else 'TBD' for k in ['pool','judges','aggregator']),'Готовые summary; подготовка не включена',json.dumps({sub:g['stage_missing_cost_calls'] for sub,g in s['counts'].items()})]
+    s=stats(n);groups=list(s['counts'].values());planned=sum(g['planned'] for g in groups);known=any(g['api_equivalent_usd'] is not None for g in groups);cost=sum(g['api_equivalent_usd'] or 0 for g in groups);stages={stage:sum(g['stage_cost_api_equivalent_usd'].get(stage,0) for g in groups) for stage in ['pool','judges','aggregator']};complete=all(g['valid']==g['verified']==g['planned'] for g in groups)
+    def metric(sub,key):
+        g=s['counts'].get(sub)
+        return g[key]/g['planned'] if g else '—'
+    coverage='; '.join(f"{sub} valid{g['valid']}/{g['planned']} observed{g['observed']}" for sub,g in s['counts'].items())
+    strict='; '.join(f"{sub} strictAA {g['strict_agent_correct']}/{g['planned']}, strictJoint {g['strict_joint_correct']}/{g['planned']}" for sub,g in s['counts'].items())
+    notes=f"{s['phase']}; {coverage}; LF verified{sum(g['verified'] for g in groups)}/{planned}. OpenCode Go DeepSeek t0 reasoning enabled; {n}+1 per-trace; max1M, frozen summary+DB. {SCORING_VERSION}; fixed planned denominators, errors wrong. {strict}. HTTP sum overlaps parallel requests; wall includes LF/pilot/retries. Cost≈USD list_cost, not subscription payment; excludes summarization. Missing cost calls{sum(g['missing_cost_calls'] for g in groups)}. Fresh independent run; prior answers not reused."
+    label='Who&When '+ '+'.join(f'{sub}{g["planned"]}' for sub,g in s['counts'].items())
+    row=[label,s['project_name'] or 'Langfuse: trace pending',s['run_id'],'08.12.2026','Codex',f'OpenCode Go; summary+DB; per-trace;{n} judges+aggregator',n,MODEL,MODEL,MODEL,'agent, step, reason',metric('hand','agent_correct'),metric('hand','step_correct'),metric('algo','agent_correct'),metric('algo','step_correct'),cost if known else 'TBD',cost/planned if known else 'TBD',s['wall_seconds']/86400,notes,sum(g['input_tokens'] for g in groups),sum(g['output_tokens'] for g in groups),metric('hand','joint_correct'),metric('algo','joint_correct'),sum(g['http_seconds_sum'] for g in groups)/86400,*(stages[k] if known else 'TBD' for k in ['pool','judges','aggregator']),'Готовые summary; подготовка не включена',json.dumps({sub:g['stage_missing_cost_calls'] for sub,g in s['counts'].items()})]
     assert len(row)==29
     return {'headers':HEADERS,'row':row,'run_id':s['run_id'],'phase':s['phase'],'complete':complete,'counts':s['counts'],'split_cost_per_trace':{sub:(g['api_equivalent_usd']/g['planned'] if g['api_equivalent_usd'] is not None else 'TBD') for sub,g in s['counts'].items()}}
 
