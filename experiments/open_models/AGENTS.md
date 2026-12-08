@@ -234,3 +234,10 @@ icde-ww-deepseek-3 and icde-ww-deepseek-6. New independent run IDs;3-case LF gat
 bounded failed-only retries; status atomic. Initial partial rows11/12; use live
 run tags and headers for sync. TRAIL reused-pool condition stays active. Jev was
 explicitly deferred by user; do not start a Jev benchmark without a new request.
+
+2026-12-08: user added WW1 microjudge+1aggregator ablation. Same full184 cases,
+OpenCode Go DeepSeek t0 reasoning enabled summary+DB per-trace, max1M, fresh tag.
+Run ww_deepseek_pool_sizes.py --judges1; tmux icde-ww-deepseek-1. Initial test row11,
+resolve by run tag and current headers. Do not equate one microjudge+aggregator
+with the authors' one-judge/no-aggregator baseline. Promote only after184 valid
+outputs with verified tags/fingerprints. Retain strict and normalized metrics.

@@ -4,7 +4,7 @@ import pytest
 spec=importlib.util.spec_from_file_location('ww_count_runner',Path(__file__).resolve().parents[1]/'experiments/open_models/run.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
-@pytest.mark.parametrize('count',[3,6])
+@pytest.mark.parametrize('count',[1,3,6])
 def test_exact_intermediate_count_and_one_aggregator(tmp_path,monkeypatch,count):
     monkeypatch.setattr(m,'BASE',tmp_path);monkeypatch.setattr(m,'ART',tmp_path/'artifacts');monkeypatch.setattr(m,'RETRY_FAILED',True,raising=False)
     summary=tmp_path/'summaries/hand/trace.json';summary.parent.mkdir(parents=True);summary.write_text(json.dumps({'steps':[{'state_id':'trace_1','summary':'Evidence'}]}))

@@ -422,3 +422,10 @@ normalized Agent/Joint, exact Step, strict counts, per-trace latency, series wal
 summed HTTP seconds, tokens and API-equivalent list_cost by split/stage. Missing
 usage is explicit; summaries are not regenerated or charged again. Outputs are
 fresh: earlier WW answers and historical3-judge technical pilots are not reused.
+
+WW1+1 ablation: `ww_deepseek_pool_sizes.py run --judges 1` uses exactly one
+intermediate microjudge and one distinct FINAL_AGGREGATOR on the same184 frozen
+Hand/Algo summary+DB inputs. All remaining transport, prompt brevity, reasoning,
+limits, pilot, retries and scoring settings match the3+1/6+1 conditions.
+Fresh run identity, tmux `icde-ww-deepseek-1`; no earlier verdicts reused. Exact
+pool cardinalities1+1,3+1 and6+1 are covered by offline execution tests.
