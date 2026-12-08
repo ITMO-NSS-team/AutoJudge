@@ -2,7 +2,7 @@
 
 from string import Template
 
-from .common import JSON_OBJECT_OUTPUT_FORMAT, JSON_OBJECT_RESPONSE_FORMAT
+from .common import JSON_OBJECT_RESPONSE_FORMAT
 
 DEFAULT_GRAPH_INSTRUCT = Template(
     Template(
@@ -42,7 +42,7 @@ CRITICAL: USE ONLY NAMES OF THE JUDGES WHICH ARE IN THE POOL! DON'T USE ANY OTHE
 
 EXAMPLES:
 
-Simple task (2 agent):
+Simple task (2 agents):
 {
     "MAS_TASK_COMPLETION_JUDGE": ["FINAL_AGGREGATOR"],
     "FINAL_AGGREGATOR": []
