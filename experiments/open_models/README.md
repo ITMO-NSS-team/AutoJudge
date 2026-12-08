@@ -10,22 +10,49 @@ Historical `finish_*` and PR-publication helpers are local operational scripts.
 
 ## Code layout
 
-- `experiment_config.py`: local run identities and output paths; reusable transport settings live in `autojudge.judge_eval.config`.
-- `src/autojudge/meta_agents/prompts/evaluation.py`: shared WW, TRAIL and full-trace instructions, count constraints and correction prompts.
-- `run.py`: streaming HTTP transport, bounded retries, tool conversation and WW execution.
-- `trail_flash.py`: TRAIL input preparation, pool construction and verdict validation.
-- `ww_deepseek_pool_sizes.py` and `trail_deepseek_go.py`: experiment orchestration and read-only snapshots, with explicit configurations.
-- `*_tracker.py`, `ww_scoring.py`, `run_accounting.py`: spreadsheet rows, scoring and retained-call accounting.
+```text
+open_models/
+  ww/          Who&When summary+DB runs and judge-count sweeps
+  trail/       TRAIL summary+DB runs, per-trace and reused pools
+  pumpkin/     Pumpkin full-trace comparison
+  baselines/   Author judges and cross-benchmark full-trace comparison
+  tracking/    Scoring reports, costs, run IDs and spreadsheet snapshots
+  operations/  Launching, resuming, monitoring and tracing maintenance
+  common/      Local experiment configuration, stable paths and tracing
+```
 
-The `ww_deepseek_algo_two.py`, `trail_deepseek_single.py` and
-`trail_deepseek_reused.py` entry points pass configurations to shared runners.
-They do not replace functions or classes in imported modules. Existing CLI
-commands, artifact paths, run IDs and scoring contracts remain compatible.
-Shared code and prompts belong in the library; experiment files select inputs
-and run conditions. PEP 8 checks use 79-character lines and E/W/N/I rules via
-the local `ruff.toml`.
-Legacy launchers still accept their existing environment/global settings; the
-transport captures those settings when constructing a runner.
+Prompts live in `autojudge.meta_agents.prompts.evaluation`; reusable transport
+settings live in `autojudge.judge_eval.config`. Experiment modules import these
+library APIs. Use descriptive condition names: `deepseek_algo_2_judges` means
+WW Algo with two intermediate judges plus one aggregator, not two runs.
+
+Run commands as packages **from the repository root**:
+
+```bash
+# Status only: no model calls.
+.venv/bin/python -m experiments.open_models.ww.deepseek_algo_2_judges status
+.venv/bin/python -m experiments.open_models.trail.deepseek_1_judge status
+
+# Explicitly launch/resume the specified condition.
+.venv/bin/python -m experiments.open_models.ww.deepseek_algo_2_judges run
+.venv/bin/python -m experiments.open_models.ww.deepseek_judge_count_sweep run --judges 3
+.venv/bin/python -m experiments.open_models.trail.deepseek_reused_pool run
+```
+
+`ww/summary_db_runner.py` contains the WW transport/executor and preparation CLI;
+`trail/glm_summary_db.py` contains the TRAIL input preparation and executor.
+Benchmark-specific entry points configure these runners. Tracking and operations
+are separate from inference entry points.
+
+Moving source files does not move `data/`, `summaries/`, `artifacts-*`, protocols
+or run registries: `common/paths.py` anchors them to the existing `open_models`
+directory. Artifact paths, existing run IDs and scoring contracts are unchanged.
+The old flat script paths are replaced by the package commands above. Processes
+already running in tmux keep their loaded code and are not restarted.
+
+PEP 8 checks use 79-character lines and E/W/N/I rules via the local `ruff.toml`.
+The following sections include historical protocol amendments; source locations
+use the current directory layout.
 
 Install the library before running standalone entry points:
 
@@ -36,10 +63,10 @@ Install the library before running standalone entry points:
 Offline verification (no model requests):
 
 ```bash
-OPENROUTER_API_KEY=test-placeholder PYTHONPATH=src:experiments/open_models \
+OPENROUTER_API_KEY=test-placeholder PYTHONPATH=src \
   .venv/bin/python -m pytest -q tests/test_open_model_transport.py \
-  tests/test_open_model_db.py tests/test_verified_tracing.py \
-  tests/test_ww_scoring.py tests/test_ww_pool_counts.py \
+  tests/test_open_model_db.py tests/test_verified_common/langfuse_tracing.py \
+  tests/test_ww/scoring.py tests/test_ww_pool_counts.py \
   tests/test_trail_pool_counts.py tests/test_trail_reused_pool.py \
   tests/test_prompt_imports.py
 .venv/bin/python -m ruff check experiments/open_models
@@ -96,10 +123,10 @@ Initialize a dedicated cluster with local trust restricted to loopback:
 /usr/lib/postgresql/14/bin/pg_ctl -D /tmp/autojudge-open-models-pg \
   -l /tmp/autojudge-open-models-pg.log \
   -o '-p 55439 -k /tmp -h 127.0.0.1' start
-python experiments/open_models/run.py prepare
-python experiments/open_models/run.py run --limit 1 --judges 2
-python experiments/open_models/run.py run
-python experiments/open_models/run.py report
+python -m experiments.open_models.ww.summary_db_runner prepare
+python -m experiments.open_models.ww.summary_db_runner run --limit 1 --judges 2
+python -m experiments.open_models.ww.summary_db_runner run
+python -m experiments.open_models.ww.summary_db_runner report
 ```
 
 `prepare` currently copies the frozen parquet snapshot from the existing local
@@ -130,7 +157,7 @@ is configurable with `--trace-concurrency`, request concurrency remains <=4.
 PostgreSQL connection is configurable via WW_PG_HOST/PORT/USER/DATABASE;
 WW_DATA_SOURCE and WW_ENV_FILE override local preparation paths.
 
-`python experiments/open_models/supervise.py` runs a resumable gated queue:
+`python -m experiments.open_models.operations.supervise_runs` runs a resumable gated queue:
 DeepSeek, then GLM 5.3, then Qwen3.5-35B-A3B. Each model first runs one Hand
 and one Algo trace for all four counts. Only a valid eight-cell pilot starts
 its full grid. Failures stop the queue for inspection. `supervisor-status.json`
@@ -181,7 +208,7 @@ not output truncation. No repeated task/trace restatement; targeted retrieval.
 Existing completed exploratory results retain older prompts; actual requests
 record which instruction was used. Temperature 0 and max_tokens 1M unchanged.
 
-Fast-model series (three-trace gate): launch_fast.py runs GPT-OSS-120B with
+Fast-model series (three-trace gate): operations/launch_budget_models.py runs GPT-OSS-120B with
 reasoning effort low, Qwen3.6-35B-A3B with reasoning disabled, and GLM-5.3-Flash
 with reasoning effort low. Each uses first two Hand and first Algo traces before
 full 58+126 evaluation. Each has its own tmux session, status and artifact root.
@@ -199,7 +226,7 @@ columns/accounting policy. Current DeepSeek rows: 3 reasoning (partial), 4 disab
 Python has no authenticated Google write connection.
 
 Mandatory Langfuse tracing repair: the standalone transport previously only kept
-local logs. tracing.py now exports a root with every retained generation, usage,
+local logs. common/langfuse_tracing.py now exports a root with every retained generation, usage,
 request/response and tool event after each trace, flushes and verifies the root
 output and observation counts using the public read API. A verified receipt is
 required; export/read-back errors stop the runner rather than marking telemetry
@@ -210,9 +237,9 @@ keys live outside Git under ~/.config/autojudge/provider-keys.env, mode 0600.
 Z.ai Coding Plan and OpenCode Go endpoint changes are recorded per API attempt.
 Subscriptions without provider cost are unknown monetary cost, not zero dollars.
 
-Pool-size ablations: `launch_glm_flash_pool_sizes.py 3|4|5` gates a full series
+Pool-size ablations: `ww/glm_judge_count_sweep.py 3|4|5` gates a full series
 on three valid traces with verified Langfuse receipts. Completed conditions are
-exported with `pool_size_tracker.py snapshot` for WW rows15–17. A live authenticated
+exported with `tracking/ww_judge_count_results.py snapshot` for WW rows15–17. A live authenticated
 Google-connector watcher (six-hour bound) was started for completion updates;
 `pool-size-sheet-sync-status.json` exposes heartbeat and confirmed write receipts.
 If the tool session ends, computation continues in tmux, but sheet sync must be
@@ -221,9 +248,9 @@ resumed; no standalone OAuth credential is assumed.
 TRAIL frozen-summary run (2026-12-04):
 
 ```bash
-.venv/bin/python experiments/open_models/trail_flash.py prepare
-.venv/bin/python experiments/open_models/trail_flash.py run
-.venv/bin/python experiments/open_models/trail_tracker.py
+.venv/bin/python -m experiments.open_models.trail.glm_summary_db prepare
+.venv/bin/python -m experiments.open_models.trail.glm_summary_db run
+.venv/bin/python -m experiments.open_models.tracking.trail_results
 ```
 
 The prepared inputs reuse 117 GAIA and 31 SWE-bench summaries from
@@ -248,7 +275,7 @@ preparation and the explicit DB preflight, and include retained evaluation retri
 Author baseline comparison (2026-12-04)
 
 Both author baselines completed with server-verified Langfuse run tags:
-WW58 Hand+126 Algo and TRAIL117 GAIA+31 SWE-bench. `author_baselines.py` uses
+WW58 Hand+126 Algo and TRAIL117 GAIA+31 SWE-bench. `baselines/summary_author_judges.py` uses
 GLM-5.3-Flash, temperature0, reasoning low, max output65536, one judge, no pool,
 no aggregator and no DB tools. Inputs reuse the same summary content as the
 AutoJudge runs. This is a summary-only adaptation of the published baselines,
@@ -276,11 +303,11 @@ unknown usage, remain in accounting.
 ```bash
 git clone https://github.com/ag2ai/Agents_Failure_Attribution.git experiments/open_models/author_sources/ww
 git -C experiments/open_models/author_sources/ww checkout 1bcbbd96ba563400cededae6189833b8ea59dcae
-.venv/bin/python experiments/open_models/author_baselines.py prepare ww
-.venv/bin/python experiments/open_models/author_baselines.py run ww
-.venv/bin/python experiments/open_models/author_baselines.py prepare trail
-.venv/bin/python experiments/open_models/author_baselines.py run trail
-.venv/bin/python experiments/open_models/author_baseline_tracker.py
+.venv/bin/python -m experiments.open_models.baselines.summary_author_judges prepare ww
+.venv/bin/python -m experiments.open_models.baselines.summary_author_judges run ww
+.venv/bin/python -m experiments.open_models.baselines.summary_author_judges prepare trail
+.venv/bin/python -m experiments.open_models.baselines.summary_author_judges run trail
+.venv/bin/python -m experiments.open_models.tracking.author_baseline_results
 ```
 
 Tmux sessions were `baseline-ww-glmflash` and `baseline-trail-glmflash`.
@@ -307,10 +334,10 @@ higher location scores on both and higher GAIA Joint. No uniform advantage is cl
 Pumpkin full-trace Z.ai comparison (2026-12-05):
 
 ```bash
-.venv/bin/python experiments/open_models/pumpkin_comparison.py prepare
-.venv/bin/python experiments/open_models/pumpkin_comparison.py run --method authors
-.venv/bin/python experiments/open_models/pumpkin_comparison.py run --method autojudge
-.venv/bin/python experiments/open_models/pumpkin_tracker.py
+.venv/bin/python -m experiments.open_models.pumpkin.full_trace_comparison prepare
+.venv/bin/python -m experiments.open_models.pumpkin.full_trace_comparison run --method authors
+.venv/bin/python -m experiments.open_models.pumpkin.full_trace_comparison run --method autojudge
+.venv/bin/python -m experiments.open_models.tracking.pumpkin_results
 ```
 
 The328 indexed cases are small165/large163. Existing summary filenames supply
@@ -345,12 +372,12 @@ main baseline. The three extra error/tool prompts come from all_prompts_v2.py.
 
 ## December 7: fresh Hand repeat and WW author baselines
 
-`deepseek_hand_go.py` runs58 Hand traces sequentially through OpenCode Go Plus
+`ww/deepseek_hand_summary_db.py` runs58 Hand traces sequentially through OpenCode Go Plus
 with frozen summaries, PostgreSQL retrieval, per-trace2 judges+aggregator,
 temperature0 and reasoning enabled. It gates processing on3 pilot responses and
-verified Langfuse exports. `finish_deepseek_hand_go.py` waits for this pass and
+verified Langfuse exports. `finish_ww/deepseek_hand_summary_db.py` waits for this pass and
 performs at most2 failed-only passes, preserving attempts and the run identity.
-`qwen_ww_authors.py raw|summary` runs the pinned WW All-at-Once author judge
+`ww/qwen_author_judge.py raw|summary` runs the pinned WW All-at-Once author judge
 through OpenRouter on58 Hand+126 Algo. Raw mode renders every original history
 content entry using the author's dialogue serializer; summary mode substitutes
 frozen summaries. Both have1 judge, no aggregator/tools, temperature0 and
@@ -360,7 +387,7 @@ and scored wrong. Failed retries send new requests; valid cached outputs are reu
 
 Run either script in tmux from this worktree using `.venv/bin/python`; credentials
 are read from the existing private environment files, never committed here.
-`current_run_snapshot.py` checks receipt fingerprints/run tags and computes the
+`tracking/run_progress.py` checks receipt fingerprints/run tags and computes the
 metrics used for Sheet promotion. It does not authenticate to Google or publish
 cells in the background. Per-trace seconds, series wall time and summed HTTP time
 have different boundaries; HTTP time overlaps parallel judges, and series wall
@@ -368,7 +395,7 @@ includes telemetry, pauses and restarts. A parser-only cached recovery's result
 seconds measure recovery, not original model latency; original calls/attempts
 remain the authoritative timing record.
 
-`subscription_cost_estimates.py` estimates subscription API-equivalent USD from
+`tracking/estimate_subscription_costs.py` estimates subscription API-equivalent USD from
 OpenCode `usage.opencode.list_cost`, otherwise recorded tokens and current public
 pricing for the exact model. Display estimates with≈$, disclose missing usage,
 exclude summaries and retain retries. These are not subscription payments.
@@ -387,7 +414,7 @@ See the committed `deepseek-hand-repeat-audit.json` and
 
 ## WW normalized scoring (December 7 amendment)
 
-All WW model/provider conditions use `ww_scoring.py` (`ww-agent-normalized-v1`).
+All WW model/provider conditions use `ww/scoring.py` (`ww-agent-normalized-v1`).
 It normalizes Unicode compatibility characters, case and whitespace/underscore/
 hyphen spelling, plus allowlisted message-role qualifiers such as `(thought)`,
 `(termination condition)` and `(-> WebSurfer)` attached to the sender's name.
@@ -397,13 +424,13 @@ same policy; Step Accuracy remains exact. Invalid results remain wrong and
 planned denominators remain fixed; pilots use their explicitly selected sizes.
 Original predictions and Langfuse fingerprints stay unchanged. The rescoring
 audit retains strict and normalized metrics and every newly matched prediction.
-`recalculate_sheet_metrics.py` audits all registered rows in a live connector
+`tracking/recalculate_metrics.py` audits all registered rows in a live connector
 manifest, including unchanged TRAIL/Pumpkin benchmark scorers and cost/timing
 backfill. It never writes Google Sheets or sends model requests itself.
 
 ## TRAIL DeepSeek on OpenCode Go (December7)
 
-`trail_deepseek_go.py run` reuses TrailRunner with the same frozen148 TRAIL
+`trail/deepseek_per_trace_pool.py run` reuses TrailRunner with the same frozen148 TRAIL
 summaries (GAIA117+SWE31), original span retrieval and taxonomy/schema as the GLM
 summary+DB condition. All models in the generated2 judges+aggregator graph are
 DeepSeek-v4.1-Flash on the explicit OpenCode Go endpoint; temperature0, reasoning
@@ -430,7 +457,7 @@ reused. The original protocol/status and the interruption are retained in the
 
 ## TRAIL GAIA: one reused pool
 
-`trail_deepseek_reused.py run` evaluates the same117 GAIA summaries+DB using
+`trail/deepseek_reused_pool.py run` evaluates the same117 GAIA summaries+DB using
 DeepSeek/OpenCode Go, t0, reasoning enabled and2 judges+aggregator. Only pool
 construction changes: one pool is seeded by the first trace in the fixed audited
 GAIA ordering. The prompt forbids seed-specific IDs/claims/verdicts in reusable
@@ -452,7 +479,7 @@ and graph behavior; this subclass overrides only shared-pool preparation/reuse.
 
 ## WW DeepSeek:3 and6 intermediate judges (December8)
 
-`ww_deepseek_pool_sizes.py run --judges 3|6` runs two independent conditions on
+`ww/deepseek_judge_count_sweep.py run --judges 3|6` runs two independent conditions on
 all58 Hand+126 Algo cases using the same frozen summaries+PostgreSQL tool and
 concise prompts as the December7 WW2+1 repeat. Each trace generates a fresh pool:
 3+1 or6+1, counting the aggregator separately. All stages use OpenCode Go Plus
@@ -471,7 +498,7 @@ summed HTTP seconds, tokens and API-equivalent list_cost by split/stage. Missing
 usage is explicit; summaries are not regenerated or charged again. Outputs are
 fresh: earlier WW answers and historical3-judge technical pilots are not reused.
 
-WW1+1 ablation: `ww_deepseek_pool_sizes.py run --judges 1` uses exactly one
+WW1+1 ablation: `ww/deepseek_judge_count_sweep.py run --judges 1` uses exactly one
 intermediate microjudge and one distinct FINAL_AGGREGATOR on the same184 frozen
 Hand/Algo summary+DB inputs. All remaining transport, prompt brevity, reasoning,
 limits, pilot, retries and scoring settings match the3+1/6+1 conditions.
@@ -480,7 +507,7 @@ pool cardinalities1+1,3+1 and6+1 are covered by offline execution tests.
 
 ## TRAIL GAIA1+1 per-trace ablation
 
-`trail_deepseek_single.py run` evaluates only117 GAIA summaries+DB using one
+`trail/deepseek_1_judge.py run` evaluates only117 GAIA summaries+DB using one
 microjudge and one distinct FINAL_AGGREGATOR. The pool is generated anew on each
 trace, not reused. All components are DeepSeek/OpenCode Go, t0 reasoning enabled,
 max65536, same frozen inputs/taxonomy/schema and bounded retries as TRAIL2+1.

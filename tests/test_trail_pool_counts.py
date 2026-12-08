@@ -1,13 +1,10 @@
 import asyncio
 import json
-import sys
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments/open_models"))
-import trail_flash as trail
-from trail_deepseek_single import SingleTrailRunner
+from experiments.open_models.trail import glm_summary_db as trail
+from experiments.open_models.trail.deepseek_1_judge import SingleTrailRunner
 
 
 @pytest.mark.parametrize("cls,n", [(SingleTrailRunner, 1), (trail.TrailRunner, 2)])
@@ -88,10 +85,10 @@ def test_trail_pool_executes_exact_microjudge_count(tmp_path, monkeypatch, cls, 
 
 
 def test_trail_conditions_do_not_replace_shared_runner_or_settings():
-    import trail_deepseek_go as task
-    import trail_deepseek_reused as reused
-    import trail_deepseek_single as single
-    import trail_flash as trail
+    from experiments.open_models.trail import deepseek_1_judge as single
+    from experiments.open_models.trail import deepseek_per_trace_pool as task
+    from experiments.open_models.trail import deepseek_reused_pool as reused
+    from experiments.open_models.trail import glm_summary_db as trail
 
     assert task.DEFAULT_EXPERIMENT.config.judges == 2
     assert single.EXPERIMENT.config.judges == 1

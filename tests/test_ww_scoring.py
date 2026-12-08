@@ -1,13 +1,6 @@
-import importlib.util
-from pathlib import Path
-
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "ww_scoring", Path(__file__).resolve().parents[1] / "experiments/open_models/ww_scoring.py"
-)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from experiments.open_models.ww import scoring as m
 
 
 @pytest.mark.parametrize(
@@ -56,11 +49,10 @@ def test_joint_normalizes_agent_but_keeps_exact_step():
 def test_rescoring_keeps_failures_and_unprocessed_cases_in_denominator(tmp_path, monkeypatch):
     import hashlib
     import json
-    import sys
 
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments/open_models"))
     import pandas as pd
-    import recalculate_sheet_metrics as audit
+
+    from experiments.open_models.tracking import recalculate_metrics as audit
 
     source = pd.DataFrame(
         [

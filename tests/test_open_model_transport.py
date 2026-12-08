@@ -1,15 +1,9 @@
 import asyncio
-import importlib.util
 import json
-from pathlib import Path
 
 import httpx
 
-spec = importlib.util.spec_from_file_location(
-    "wwrun", Path(__file__).resolve().parents[1] / "experiments/open_models/run.py"
-)
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
+from experiments.open_models.ww import summary_db_runner as module
 
 
 def test_stream_retries_empty_content_and_preserves_usage(tmp_path):
@@ -114,9 +108,8 @@ def test_ww_prompt_appendices_preserve_the_recorded_experiment():
 
 
 def test_shared_conversation_uses_benchmark_retrieval_and_prompt(tmp_path, monkeypatch):
-    import trail_flash as trail
-
     from autojudge.meta_agents.prompts.evaluation import trail_brevity, ww_brevity
+    from experiments.open_models.trail import glm_summary_db as trail
 
     for runner_class, target, suffix in [
         (module.Runner, module, ww_brevity),

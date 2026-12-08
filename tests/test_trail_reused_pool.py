@@ -1,13 +1,10 @@
 import asyncio
 import hashlib
 import json
-import sys
-from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments/open_models"))
-import trail_deepseek_reused as reused
+from experiments.open_models.trail import deepseek_reused_pool as reused
 
 
 def pool():

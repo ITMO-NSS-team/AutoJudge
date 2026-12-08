@@ -1,3 +1,12 @@
+# Package entry points
+
+Run experiment commands with `python -m experiments.open_models.<package>.<module>`
+from the repository root. Do not invoke moved files directly or add sibling
+folders to sys.path. See README.md for the directory map. Source files are grouped
+under ww/trail/pumpkin/baselines/tracking/operations/common. Keep artifact/data
+paths anchored through common.paths; moving code must never create new run IDs
+or silently lose resume state. Update completion watchers to the new module paths.
+
 # Code organization and style
 
 Reusable code belongs under `src/autojudge`, not in examples or experiment entry
@@ -46,7 +55,7 @@ evaluation request through final evaluation response, including retries; disclos
 long pauses/restarts. Display numeric duration as [h]:mm:ss. Running series: "В работе".
 DeepSeek no-reasoning Q4 = 1701.772525 seconds (00:28:22); reasoning Q3 pending.
 
-2026-12-04: user requires tracing for every evaluation. Use tracing.py; receipts
+2026-12-04: user requires tracing for every evaluation. Use common/langfuse_tracing.py; receipts
 must be read-back verified. Existing artifacts are being retrospectively exported.
 Complete spreadsheet snapshot: pending-sheet-update.json (11 conditions,
 including explicitly labelled 3/4/5-judge technical pilots). Synced to WW!A3:T13
@@ -55,7 +64,7 @@ after connector recovery. Re-read live headers before future synchronization. Sk
 PR publication status: pr-publication-status.json. Do not claim a PR exists
 without its returned URL. User confirmed Global on 2026-12-04; OpenCode Go smoke and Langfuse read-back succeeded. Resume Go is authorized. Do not substitute another provider silently.
 
-User requested Joint per split and pure request time. joint_api_time.py computes
+User requested Joint per split and pure request time. tracking/joint_accuracy_and_http_time.py computes
 values for main series, pilots and timing sample. Pending connector write:
 pending-joint-time-update.json, proposed U:W; these columns are NOT confirmed
 created. Re-read headers/row order before applying. Joint is agent AND step
@@ -69,7 +78,7 @@ Joint and HTTP-time columns are now written and read-back verified: U=Hand Joint
 GLM-5.3-Flash pool-size ablations: tmux autojudge-glmflash-3/-4/-5, all use
 reasoning low, temperature0, prepared summaries+DB, max_tokens65536. Pilots3/3
 passed; each evaluates58 Hand+126 Algo. Tracker rows15–17 contain unique condition
-IDs glm53-flash-low-judges-3/4/5. pool_size_tracker.py computes complete rows and
+IDs glm53-flash-low-judges-3/4/5. tracking/ww_judge_count_results.py computes complete rows and
 receipt coverage. An authenticated connector completion watcher was armed in
 functions.exec cell116 (six-hour bound), writing+reading back rows after complete
 status. Heartbeat and synced counts: pool-size-sheet-sync-status.json. This uses
@@ -78,9 +87,9 @@ session is lost, explicitly resume sync on the next assistant turn. Do not claim
 sync without synced receipts and native read-back. Existing model rows preserved.
 
 ICDE correction (2026-12-04): use stable per-run unique `icde-ww-...` run IDs from
-run_accounting.py / icde-run-registry.json. Actual Langfuse tags require server
+tracking/run_identity_and_costs.py / icde-run-registry.json. Actual Langfuse tags require server
 read-back; icde-tags-receipt.json records retroactive tag verification. Live old
-runner processes are followed by tmux autojudge-icde-tags. New tracing.py exports
+runner processes are followed by tmux autojudge-icde-tags. New common/langfuse_tracing.py exports
 and verifies tags directly. Existing project name ws icml is legacy storage, NOT
 the conference context; project creation was denied403 (org key required). Never
 mislabel actual project in tracker. Stage costs append X:AB, exclude summaries
@@ -89,18 +98,18 @@ per input preparation, not recharged per reused run. Completion writer must
 handle28 columns and include new stage costs and unique verified tags.
 
 Completion watcher was replaced by authenticated functions.exec cell144 after
-adding stage columns. It uses tracker_sync_snapshot.py, validates live28 headers,
+adding stage columns. It uses tracking/build_tracking/sheet_rows.py, validates live28 headers,
 checks all written metric/cost values and updates C notes when every retained
 trace has a server-verified unique tag. Still bound to live tool-session lifetime.
 
-TRAIL GLM Flash: trail_flash.py prepares audited existing summaries from
+TRAIL GLM Flash: trail/glm_summary_db.py prepares audited existing summaries from
 codegen-agent-eval/traces/summaries/TRAIL (117 GAIA+31 SWE). Main TRAIL schema and
 taxonomy,2 judges+aggregator,per-trace,reasoning low,t0,max_tokens65536. Isolated
 PostgreSQL trail table supports original span IDs and summary step IDs. All4240
 summary IDs map to source spans. Labels/reference patches redacted recursively.
 Pilots2GAIA+1SWE plus forced DB tool smoke and Langfuse tag read-back gate full run.
 Tmux autojudge-trail-glmflash. Status/protocol prefix trail-glm53-flash-low-judges-2.
-Tracker tab TRAIL sheetId1 A2:AC4; trail_tracker.py computes split metrics using
+Tracker tab TRAIL sheetId1 A2:AC4; tracking/trail_results.py computes split metrics using
 upstream TRAIL calculate_metrics,category weighted F1 and score correlation.
 Publish stage costs excluding cached summaries and preflight,keep missing prices
 explicit. Completion sync requires live connector and native read-back.
@@ -123,8 +132,8 @@ and both live headers before each pass; selects rows by split+run ID, writes and
 verifies destination before clearing a completed split's partial row. Completion
 promotes to main TRAIL; partially completed split stays in test sheet. Session-bound.
 
-Author baselines completed2026-12-04: author_baselines.py (ww/trail),
-author_baseline_tracker.py. Actual authors prompts are pinned in protocol commits;
+Author baselines completed2026-12-04: baselines/summary_author_judges.py (ww/trail),
+tracking/author_baseline_results.py. Actual authors prompts are pinned in protocol commits;
 summary-only, no DB, one judge, no aggregator, GLM Flash t0 reasoninglow max65536.
 WW All-at-Once answer slot empty, zero-based author output normalized+1 once.
 TRAIL original get_prompt and parser; no location/category corrective prompts.
@@ -150,7 +159,7 @@ Updates only fresh -zai- run IDs, promotes complete verified rows to main tabs.
 Provider context limit is unknown until native confirmation; do not inherit
 OpenRouter model catalog context or the8MB request rejection as a Z.ai constraint.
 
-Pumpkin full-trace comparison (2026-12-05): pumpkin_comparison.py / pumpkin_tracker.py.
+Pumpkin full-trace comparison (2026-12-05): pumpkin/full_trace_comparison.py / tracking/pumpkin_results.py.
 328 cases: small165,large163; derived GAIA answer_exact_match references from
 codegen-agent-eval/traces/pumpkin/trace_index.json, NOT human metric agreement.
 Only clean full traces and task instructions go to the judge; common canonical
@@ -188,7 +197,7 @@ are terminal, snapshots every30s to zai-monitor-status.json/history.jsonl. Nativ
 Z.ai has now actually rejected the longest TRAIL input with `Prompt exceeds max
 length`; numeric context limit remains unknown. Read-only monitor reports stalls
 (idle>180s), errors and coverage. Separate tmux autojudge-zai-limits runs
-reconcile_zai_limits.py: marks confirmed native400/413 input-limit failures and
+operations/reconcile_zai_limits.py: marks confirmed native400/413 input-limit failures and
 verifies amended Langfuse receipts; never sends model calls or truncates input.
 FullRunner skips these flagged failed cases on resume, retaining denominator.
 
@@ -209,7 +218,7 @@ API-equivalent USD, not only unknown. Prefer OpenCode usage.opencode.list_cost;
 otherwise exact-model public prices × recorded input/output/cache tokens. Prefix
 estimates with≈$, disclose source/date and missing usage, and do not call them
 actual subscription payments. Do not double-count reasoning completion tokens.
-Use subscription_cost_estimates.py. No usage at all means no defensible estimate.
+Use tracking/estimate_subscription_costs.py. No usage at all means no defensible estimate.
 Fresh Hand repeat and Qwen author baselines are documented in README.md; their
 protocols and exact-vs-diagnostic scoring must remain distinct.
 
@@ -220,7 +229,7 @@ Document ww-agent-normalized-v1 in Sheet notes. Do not repair invalid step index
 or use labels to choose aliases. Fill Hand/Algo cost columns from retained split
 calls; count missing usage explicitly. Live user rows/columns still take priority.
 
-Authorized TRAIL DeepSeek summary+DB run: trail_deepseek_go.py, tmux
+Authorized TRAIL DeepSeek summary+DB run: trail/deepseek_per_trace_pool.py, tmux
 icde-trail-deepseek-go. OpenCode Go only; deepseek-v4.1-flash, t0 reasoning enabled,
 2 judges+aggregator per trace, max65536 as prior TRAIL condition. Frozen inputs
 GAIA117/SWE31; pilot3 and forced DB/LF gate before full processing. New unique
@@ -233,7 +242,7 @@ pilot is cancelled/excluded, retained in test sheet; do not resume its31-case ru
 Use -gaia-only-amendment.json for original settings, cancelled cost and interruption.
 
 2026-12-08: user requested GAIA117 with one reused2+1 pool. Use
-trail_deepseek_reused.py / tmux icde-trail-deepseek-reused, OpenCode Go DeepSeek,
+trail/deepseek_reused_pool.py / tmux icde-trail-deepseek-reused, OpenCode Go DeepSeek,
 summary+DB t0 reasoning enabled max65536. First fixed-order GAIA summary is the
 seed, never labels; shared instructions must not hardcode seed IDs/claims. Cache
 SHA and LF receipt under _shared/pool; count its calls/tokens/cost exactly once.
@@ -243,7 +252,7 @@ partial row24; resolve by new run tag, not historical row numbers. After verifie
 
 2026-12-08 WW request: launch DeepSeek OpenCode Go3+1 and6+1 concurrently on full
 Hand58+Algo126, per-trace pools, frozen summary+DB, t0 reasoning enabled, max1M.
-ww_deepseek_pool_sizes.py supports run/status/tracker --judges3|6. Tmux sessions
+ww/deepseek_judge_count_sweep.py supports run/status/tracker --judges3|6. Tmux sessions
 icde-ww-deepseek-3 and icde-ww-deepseek-6. New independent run IDs;3-case LF gate;
 bounded failed-only retries; status atomic. Initial partial rows11/12; use live
 run tags and headers for sync. TRAIL reused-pool condition stays active. Jev was
@@ -251,15 +260,15 @@ explicitly deferred by user; do not start a Jev benchmark without a new request.
 
 2026-12-08: user added WW1 microjudge+1aggregator ablation. Same full184 cases,
 OpenCode Go DeepSeek t0 reasoning enabled summary+DB per-trace, max1M, fresh tag.
-Run ww_deepseek_pool_sizes.py --judges1; tmux icde-ww-deepseek-1. Initial test row11,
+Run ww/deepseek_judge_count_sweep.py --judges1; tmux icde-ww-deepseek-1. Initial test row11,
 resolve by run tag and current headers. Do not equate one microjudge+aggregator
 with the authors' one-judge/no-aggregator baseline. Promote only after184 valid
 outputs with verified tags/fingerprints. Retain strict and normalized metrics.
 
 2026-12-08 TRAIL request:117 GAIA only, summary+DB,1 microjudge+1aggregator,
 per-trace generated pool, DeepSeek/OpenCode Go t0 reasoning enabled max65536.
-Use trail_deepseek_single.py, tmux icde-trail-deepseek-1; no SWE requests and no
+Use trail/deepseek_1_judge.py, tmux icde-trail-deepseek-1; no SWE requests and no
 reused pool. Initial partial row24; match unique new run tag and current headers.
 WW1+1 stays active. Promote to TRAIL only after117 valid, LF-verified outputs.
 
-2026-12-08 Algo2+1 completion: ww_deepseek_algo_two.py, tmux icde-ww-deepseek-algo-2. Only126 Algo, no Hand inference. Fresh unique tag, same frozen summary+DB/OpenCode Go/t0/reasoning/max1M/per-trace. Once fully LF-verified, merge into original completed Hand2+1 row by Hand tag; preserve Hand metrics and both real source tags. Sum split cost/tokens/HTTP and active wall durations, exclude calendar gap. Store active ww-split-sources.json only after Sheet read-back so future audits retain separate roots. Partial row currently11; resolve actual tag/live headers.
+2026-12-08 Algo2+1 completion: ww/deepseek_algo_2_judges.py, tmux icde-ww-deepseek-algo-2. Only126 Algo, no Hand inference. Fresh unique tag, same frozen summary+DB/OpenCode Go/t0/reasoning/max1M/per-trace. Once fully LF-verified, merge into original completed Hand2+1 row by Hand tag; preserve Hand metrics and both real source tags. Sum split cost/tokens/HTTP and active wall durations, exclude calendar gap. Store active ww-split-sources.json only after Sheet read-back so future audits retain separate roots. Partial row currently11; resolve actual tag/live headers.

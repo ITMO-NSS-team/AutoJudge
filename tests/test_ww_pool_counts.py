@@ -1,15 +1,9 @@
 import asyncio
-import importlib.util
 import json
-from pathlib import Path
 
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "ww_count_runner", Path(__file__).resolve().parents[1] / "experiments/open_models/run.py"
-)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from experiments.open_models.ww import summary_db_runner as m
 
 
 @pytest.mark.parametrize("count", [1, 2, 3, 6])
@@ -62,10 +56,9 @@ def test_exact_intermediate_count_and_one_aggregator(tmp_path, monkeypatch, coun
 
 
 def test_split_trackers_do_not_modify_the_full_condition(tmp_path, monkeypatch):
-    import ww_deepseek_pool_sizes as series
-    from experiment_config import ExperimentConfig
-
-    import experiment_config
+    from experiments.open_models.common import config as experiment_config
+    from experiments.open_models.common.config import ExperimentConfig
+    from experiments.open_models.ww import deepseek_judge_count_sweep as series
 
     monkeypatch.setattr(experiment_config, "identity", lambda root: {"run_id": str(root)})
     monkeypatch.setattr(series, "BASE", tmp_path)

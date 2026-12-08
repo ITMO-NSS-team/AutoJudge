@@ -1,17 +1,11 @@
 import asyncio
-import importlib.util
 import json
 from contextlib import nullcontext
-from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
 
-spec = importlib.util.spec_from_file_location(
-    "verified_tracing", Path(__file__).resolve().parents[1] / "experiments/open_models/tracing.py"
-)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+from experiments.open_models.common import langfuse_tracing as m
 
 
 def test_readback_requires_actual_observations_and_matching_output(tmp_path, monkeypatch):
