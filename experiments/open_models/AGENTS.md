@@ -241,3 +241,9 @@ Run ww_deepseek_pool_sizes.py --judges1; tmux icde-ww-deepseek-1. Initial test r
 resolve by run tag and current headers. Do not equate one microjudge+aggregator
 with the authors' one-judge/no-aggregator baseline. Promote only after184 valid
 outputs with verified tags/fingerprints. Retain strict and normalized metrics.
+
+2026-12-08 TRAIL request:117 GAIA only, summary+DB,1 microjudge+1aggregator,
+per-trace generated pool, DeepSeek/OpenCode Go t0 reasoning enabled max65536.
+Use trail_deepseek_single.py, tmux icde-trail-deepseek-1; no SWE requests and no
+reused pool. Initial partial row24; match unique new run tag and current headers.
+WW1+1 stays active. Promote to TRAIL only after117 valid, LF-verified outputs.

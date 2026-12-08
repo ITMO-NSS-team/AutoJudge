@@ -429,3 +429,15 @@ Hand/Algo summary+DB inputs. All remaining transport, prompt brevity, reasoning,
 limits, pilot, retries and scoring settings match the3+1/6+1 conditions.
 Fresh run identity, tmux `icde-ww-deepseek-1`; no earlier verdicts reused. Exact
 pool cardinalities1+1,3+1 and6+1 are covered by offline execution tests.
+
+## TRAIL GAIA1+1 per-trace ablation
+
+`trail_deepseek_single.py run` evaluates only117 GAIA summaries+DB using one
+microjudge and one distinct FINAL_AGGREGATOR. The pool is generated anew on each
+trace, not reused. All components are DeepSeek/OpenCode Go, t0 reasoning enabled,
+max65536, same frozen inputs/taxonomy/schema and bounded retries as TRAIL2+1.
+A3GAIA pilot plus forced DB/Langfuse preflight gates full processing. WW1+1
+continues independently. Tmux: `icde-trail-deepseek-1`. Status/tracker are read-only;
+shared preparation is excluded, while recorded retries/stage costs are retained.
+TrailRunner's default remains2 intermediate judges; the single wrapper overrides
+only cardinality and run identity. Offline tests execute both1+1 and2+1 graphs.
