@@ -30,7 +30,7 @@ def test_readback_requires_actual_observations_and_matching_output(tmp_path, mon
     sdk = MagicMock()
     sdk.start_as_current_observation.side_effect = lambda **kw: nullcontext(MagicMock())
     monkeypatch.setattr(m, "Langfuse", lambda **kw: sdk)
-    monkeypatch.setattr(m, "identity", lambda _: {"run_id": "icde-ww-test-run"})
+    monkeypatch.setattr(m, "identity", lambda _: {"run_id": "autojudge-ww-test-run"})
     path = tmp_path
     (path / "calls").mkdir()
     (path / "calls/one.json").write_text(
@@ -58,7 +58,7 @@ def test_readback_requires_actual_observations_and_matching_output(tmp_path, mon
                 200,
                 json={
                     "output": result,
-                    "tags": ["icde-ww-test-run"] if tagged else [],
+                    "tags": ["autojudge-ww-test-run"] if tagged else [],
                     "observations": [{"type": "GENERATION"}] if ready else [],
                 },
             )

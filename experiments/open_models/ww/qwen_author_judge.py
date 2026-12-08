@@ -161,7 +161,6 @@ async def launch(mode):
         BASE / (tag + "-protocol.json"),
         {
             "run_id": rid,
-            "conference": "ICDE",
             "model": MODEL,
             "provider": "OpenRouter",
             "endpoint": os.environ["WW_API_ENDPOINT"],

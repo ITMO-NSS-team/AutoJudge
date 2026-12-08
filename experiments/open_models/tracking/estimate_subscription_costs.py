@@ -6,9 +6,12 @@ import time
 
 import httpx
 from experiments.open_models.common.paths import EXPERIMENTS_DIR
+from experiments.open_models.tracking.run_identity_and_costs import (
+    read_registry,
+)
 
 BASE = EXPERIMENTS_DIR
-registry = json.loads((BASE / "icde-run-registry.json").read_text())
+registry = read_registry()
 models = httpx.get("https://openrouter.ai/api/v1/models", timeout=40).json()[
     "data"
 ]

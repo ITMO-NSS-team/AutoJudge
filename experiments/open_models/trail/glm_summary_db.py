@@ -206,7 +206,6 @@ def prepare():
         PROTOCOL,
         {
             "run_id": RUN_ID,
-            "conference": "ICDE",
             "model": MODEL,
             "temperature": 0,
             "reasoning": {"enabled": True, "effort": "low"},

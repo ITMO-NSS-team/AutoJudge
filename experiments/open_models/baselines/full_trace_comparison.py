@@ -130,7 +130,6 @@ def prepare():
                 BASE / (tag + "-protocol.json"),
                 {
                     "run_id": rid,
-                    "conference": "ICDE",
                     "kind": kind,
                     "method": method,
                     "model": MODEL,

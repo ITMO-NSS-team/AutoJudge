@@ -86,7 +86,7 @@ class VerifiedTracing:
                 # Add a tag without re-exporting existing generations and
                 # duplicating cost.
                 self.client._create_trace_tags_via_ingestion(
-                    trace_id=old["trace_id"], tags=["icde", run_id]
+                    trace_id=old["trace_id"], tags=["autojudge", run_id]
                 )
                 await asyncio.to_thread(self.client.flush)
                 async with httpx.AsyncClient(
@@ -188,7 +188,7 @@ class VerifiedTracing:
                 ):
                     pass
         self.client._create_trace_tags_via_ingestion(
-            trace_id=tid, tags=["icde", run_id]
+            trace_id=tid, tags=["autojudge", run_id]
         )
         await asyncio.to_thread(self.client.flush)
         async with httpx.AsyncClient(

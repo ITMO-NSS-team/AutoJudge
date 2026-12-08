@@ -137,7 +137,7 @@ def snapshot(n):
     tagged = sum(
         json.loads(p.read_text()).get("run_id") == run_id
         and json.loads(p.read_text()).get("verified") is True
-        for p in root.glob("**/icde-tags-receipt.json")
+        for p in root.glob("**/run-tags-receipt.json")
     )
     complete = (
         status["phase"] == "complete"
@@ -153,7 +153,7 @@ def snapshot(n):
         f"{coverage[1]}"
         "/126; verified LF="
         f"{verified}"
-        "; verified ICDE tags="
+        "; verified run tags="
         f"{tagged}"
         "; reasoning low; t=0; max_tokens65536; "
         "retries учтены; без summaries; missing cost="
@@ -164,7 +164,7 @@ def snapshot(n):
     run_id = identity(root)["run_id"]
     row = [
         "Who&When Hand + Algo",
-        "ws icml (legacy storage; ICDE run)",
+        "ws icml (legacy storage; AutoJudge run)",
         run_id,
         "04.12.2026",
         "Codex",

@@ -86,10 +86,10 @@ the live tool session, NOT Python Google OAuth; if the heartbeat stops or the to
 session is lost, explicitly resume sync on the next assistant turn. Do not claim
 sync without synced receipts and native read-back. Existing model rows preserved.
 
-ICDE correction (2026-12-04): use stable per-run unique `icde-ww-...` run IDs from
-tracking/run_identity_and_costs.py / icde-run-registry.json. Actual Langfuse tags require server
-read-back; icde-tags-receipt.json records retroactive tag verification. Live old
-runner processes are followed by tmux autojudge-icde-tags. New common/langfuse_tracing.py exports
+Run-tag correction (2026-12-04): use stable per-run unique `autojudge-ww-...` run IDs from
+tracking/run_identity_and_costs.py / run-registry.json. Actual Langfuse tags require server
+read-back; run-tags-receipt.json records retroactive tag verification. Live old
+runner processes are followed by tmux autojudge-autojudge-tags. New common/langfuse_tracing.py exports
 and verifies tags directly. Existing project name ws icml is legacy storage, NOT
 the conference context; project creation was denied403 (org key required). Never
 mislabel actual project in tracker. Stage costs append X:AB, exclude summaries
@@ -170,7 +170,7 @@ recorded. AutoJudge is generated2+aggregator. Z.ai Coding Plan only, glm-5.3-fla
 t0,thinking on,reasoninglow requested,max65536, shared global request concurrency1
 with WW/TRAIL. Tmux zai-full-pumpkin-authors / zai-full-pumpkin-autojudge.
 Three-case gate before full run, all attempts retained; successful metric results
-cached for retries. Each run has unique icde-pumpkin tag, mandatory LF read-back.
+cached for retries. Each run has unique autojudge-pumpkin tag, mandatory LF read-back.
 Tracker: main Pumpkin sheetId3 (complete only); partial block header row24,
 rows25:28 in «Тестовые и неполные». Sources/protocols/canonical audit in open_models.
 Authenticated tracker watcher cell55,6h and tool-session-bound; do not imply Python
@@ -230,10 +230,10 @@ or use labels to choose aliases. Fill Hand/Algo cost columns from retained split
 calls; count missing usage explicitly. Live user rows/columns still take priority.
 
 Authorized TRAIL DeepSeek summary+DB run: trail/deepseek_per_trace_pool.py, tmux
-icde-trail-deepseek-go. OpenCode Go only; deepseek-v4.1-flash, t0 reasoning enabled,
+autojudge-trail-deepseek-go. OpenCode Go only; deepseek-v4.1-flash, t0 reasoning enabled,
 2 judges+aggregator per trace, max65536 as prior TRAIL condition. Frozen inputs
 GAIA117/SWE31; pilot3 and forced DB/LF gate before full processing. New unique
-icde-trail run tag, separate from WW/GLM. Initial rows24:25 in test tab; always
+autojudge-trail run tag, separate from WW/GLM. Initial rows24:25 in test tab; always
 match live run tag+split and live headers. tracker/status never send model calls.
 
 TRAIL DeepSeek scope override: user explicitly excluded SWE-bench. Only117 GAIA
@@ -242,7 +242,7 @@ pilot is cancelled/excluded, retained in test sheet; do not resume its31-case ru
 Use -gaia-only-amendment.json for original settings, cancelled cost and interruption.
 
 2026-12-08: user requested GAIA117 with one reused2+1 pool. Use
-trail/deepseek_reused_pool.py / tmux icde-trail-deepseek-reused, OpenCode Go DeepSeek,
+trail/deepseek_reused_pool.py / tmux autojudge-trail-deepseek-reused, OpenCode Go DeepSeek,
 summary+DB t0 reasoning enabled max65536. First fixed-order GAIA summary is the
 seed, never labels; shared instructions must not hardcode seed IDs/claims. Cache
 SHA and LF receipt under _shared/pool; count its calls/tokens/cost exactly once.
@@ -253,22 +253,22 @@ partial row24; resolve by new run tag, not historical row numbers. After verifie
 2026-12-08 WW request: launch DeepSeek OpenCode Go3+1 and6+1 concurrently on full
 Hand58+Algo126, per-trace pools, frozen summary+DB, t0 reasoning enabled, max1M.
 ww/deepseek_judge_count_sweep.py supports run/status/tracker --judges3|6. Tmux sessions
-icde-ww-deepseek-3 and icde-ww-deepseek-6. New independent run IDs;3-case LF gate;
+autojudge-ww-deepseek-3 and autojudge-ww-deepseek-6. New independent run IDs;3-case LF gate;
 bounded failed-only retries; status atomic. Initial partial rows11/12; use live
 run tags and headers for sync. TRAIL reused-pool condition stays active. Jev was
 explicitly deferred by user; do not start a Jev benchmark without a new request.
 
 2026-12-08: user added WW1 microjudge+1aggregator ablation. Same full184 cases,
 OpenCode Go DeepSeek t0 reasoning enabled summary+DB per-trace, max1M, fresh tag.
-Run ww/deepseek_judge_count_sweep.py --judges1; tmux icde-ww-deepseek-1. Initial test row11,
+Run ww/deepseek_judge_count_sweep.py --judges1; tmux autojudge-ww-deepseek-1. Initial test row11,
 resolve by run tag and current headers. Do not equate one microjudge+aggregator
 with the authors' one-judge/no-aggregator baseline. Promote only after184 valid
 outputs with verified tags/fingerprints. Retain strict and normalized metrics.
 
 2026-12-08 TRAIL request:117 GAIA only, summary+DB,1 microjudge+1aggregator,
 per-trace generated pool, DeepSeek/OpenCode Go t0 reasoning enabled max65536.
-Use trail/deepseek_1_judge.py, tmux icde-trail-deepseek-1; no SWE requests and no
+Use trail/deepseek_1_judge.py, tmux autojudge-trail-deepseek-1; no SWE requests and no
 reused pool. Initial partial row24; match unique new run tag and current headers.
 WW1+1 stays active. Promote to TRAIL only after117 valid, LF-verified outputs.
 
-2026-12-08 Algo2+1 completion: ww/deepseek_algo_2_judges.py, tmux icde-ww-deepseek-algo-2. Only126 Algo, no Hand inference. Fresh unique tag, same frozen summary+DB/OpenCode Go/t0/reasoning/max1M/per-trace. Once fully LF-verified, merge into original completed Hand2+1 row by Hand tag; preserve Hand metrics and both real source tags. Sum split cost/tokens/HTTP and active wall durations, exclude calendar gap. Store active ww-split-sources.json only after Sheet read-back so future audits retain separate roots. Partial row currently11; resolve actual tag/live headers.
+2026-12-08 Algo2+1 completion: ww/deepseek_algo_2_judges.py, tmux autojudge-ww-deepseek-algo-2. Only126 Algo, no Hand inference. Fresh unique tag, same frozen summary+DB/OpenCode Go/t0/reasoning/max1M/per-trace. Once fully LF-verified, merge into original completed Hand2+1 row by Hand tag; preserve Hand metrics and both real source tags. Sum split cost/tokens/HTTP and active wall durations, exclude calendar gap. Store active ww-split-sources.json only after Sheet read-back so future audits retain separate roots. Partial row currently11; resolve actual tag/live headers.

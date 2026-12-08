@@ -218,7 +218,7 @@ are retained, and their restarted pilots use a strict JSON-schema pool envelope
 {"judges": [...]}. GPT-OSS uses the original array protocol. Account for this
 formatting difference in comparisons. No external labels enter model prompts.
 
-Results tracker: Google Sheet AutoJudge26_27_ICDE_ACL, tab WW:
+Results tracker: Google Sheet AutoJudge26_27_ACL, tab WW:
 https://docs.google.com/spreadsheets/d/1jWXFDv6ibrJKOtpyKkrcg-KFDa9iKHLO6m7GqnQPUZs/edit
 User authorized updates after each completed run. See AGENTS.md for the exact
 columns/accounting policy. Current DeepSeek rows: 3 reasoning (partial), 4 disabled
@@ -439,7 +439,7 @@ pools and sequential traces with parallel judges. Pilot2GAIA+1SWE and a forced
 DB model→tool→Langfuse read-back gate full processing. Up to3 failed-only full
 passes retain prior attempts. Source summary hashes and DB trace isolation are
 checked before model calls; no summaries are regenerated. The tmux session is
-`icde-trail-deepseek-go`. Run identity/protocol/status/input audit have the prefix
+`autojudge-trail-deepseek-go`. Run identity/protocol/status/input audit have the prefix
 `trail-deepseek-go-summary-db-judges-2-20261207`.
 
 `status` is a read-only timing/usage snapshot; `tracker` uses the upstream TRAIL
@@ -468,7 +468,7 @@ A separate Langfuse trace verifies the shared construction under the same unique
 run tag; all case traces reference that SHA and never issue pool-generation calls.
 HTTP/structure retries during initial construction are retained; only one valid
 pool is accepted. Three GAIA pilots and a DB/LF preflight gate full processing.
-SWE-bench is never scheduled. Tmux: `icde-trail-deepseek-reused`.
+SWE-bench is never scheduled. Tmux: `autojudge-trail-deepseek-reused`.
 
 Shared pool cost, tokens and HTTP time are included once in the GAIA tracker row,
 with stage breakdown and separate status accounting. Per-trace latency excludes
@@ -486,8 +486,8 @@ concise prompts as the December7 WW2+1 repeat. Each trace generates a fresh pool
 DeepSeek-v4.1-Flash, temperature0, reasoning enabled, max_output_tokens1M.
 Each condition processes traces sequentially; judges execute in parallel subject
 to the same4 request slots per process (6 judges queue beyond those slots).
-The conditions themselves run concurrently in tmux `icde-ww-deepseek-3` and
-`icde-ww-deepseek-6`; the TRAIL reused-pool run continues independently.
+The conditions themselves run concurrently in tmux `autojudge-ww-deepseek-3` and
+`autojudge-ww-deepseek-6`; the TRAIL reused-pool run continues independently.
 
 Every summary/state-ID sequence and DB trace isolation is checked before any
 model call. A2Hand+1Algo pilot with verified Langfuse fingerprints/tags gates full
@@ -502,7 +502,7 @@ WW1+1 ablation: `ww/deepseek_judge_count_sweep.py run --judges 1` uses exactly o
 intermediate microjudge and one distinct FINAL_AGGREGATOR on the same184 frozen
 Hand/Algo summary+DB inputs. All remaining transport, prompt brevity, reasoning,
 limits, pilot, retries and scoring settings match the3+1/6+1 conditions.
-Fresh run identity, tmux `icde-ww-deepseek-1`; no earlier verdicts reused. Exact
+Fresh run identity, tmux `autojudge-ww-deepseek-1`; no earlier verdicts reused. Exact
 pool cardinalities1+1,3+1 and6+1 are covered by offline execution tests.
 
 ## TRAIL GAIA1+1 per-trace ablation
@@ -512,7 +512,7 @@ microjudge and one distinct FINAL_AGGREGATOR. The pool is generated anew on each
 trace, not reused. All components are DeepSeek/OpenCode Go, t0 reasoning enabled,
 max65536, same frozen inputs/taxonomy/schema and bounded retries as TRAIL2+1.
 A3GAIA pilot plus forced DB/Langfuse preflight gates full processing. WW1+1
-continues independently. Tmux: `icde-trail-deepseek-1`. Status/tracker are read-only;
+continues independently. Tmux: `autojudge-trail-deepseek-1`. Status/tracker are read-only;
 shared preparation is excluded, while recorded retries/stage costs are retained.
 TrailRunner's default remains2 intermediate judges; the single wrapper overrides
 only cardinality and run identity. Offline tests execute both1+1 and2+1 graphs.

@@ -11,6 +11,9 @@ from pathlib import Path
 import httpx
 import pandas as pd
 from experiments.open_models.common.paths import EXPERIMENTS_DIR
+from experiments.open_models.tracking.run_identity_and_costs import (
+    read_registry,
+)
 from experiments.open_models.ww.scoring import SCORING_VERSION, agent_matches
 
 BASE = EXPERIMENTS_DIR
@@ -364,7 +367,7 @@ def main():
     manifest = json.loads(
         (BASE / "recalculation-sheet-manifest.json").read_text()
     )
-    registry = json.loads((BASE / "icde-run-registry.json").read_text())
+    registry = read_registry()
     roots = {v["run_id"]: BASE / k for k, v in registry.items()}
     prices = {
         m["id"]: m["pricing"]

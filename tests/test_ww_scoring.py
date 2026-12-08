@@ -82,3 +82,23 @@ def test_rescoring_keeps_failures_and_unprocessed_cases_in_denominator(tmp_path,
     assert before == {
         str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in tmp_path.glob("**/result.json")
     }
+
+
+def test_run_registry_preserves_history_and_neutral_names(tmp_path, monkeypatch):
+    import json
+
+    from experiments.open_models.tracking import run_identity_and_costs
+
+    registry = tmp_path / "run-registry.json"
+    monkeypatch.setattr(run_identity_and_costs, "BASE", tmp_path)
+    monkeypatch.setattr(run_identity_and_costs, "REGISTRY", registry)
+    root = tmp_path / "artifacts-old/model/judges-2"
+    historical = {"run_id": "historical-run-123", "root": str(root.relative_to(tmp_path))}
+    previous = tmp_path / "previous-run-registry.json"
+    previous.write_text(json.dumps({historical["root"]: historical}))
+    assert run_identity_and_costs.identity(root) == historical
+    assert registry.exists()
+    fresh_root = tmp_path / "artifacts-new/model/judges-2"
+    fresh = run_identity_and_costs.identity(fresh_root)
+    assert fresh["run_id"].startswith("autojudge-ww-")
+    assert run_identity_and_costs.identity(root) == historical

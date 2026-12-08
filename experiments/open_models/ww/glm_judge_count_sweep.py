@@ -52,7 +52,6 @@ def state(**kw):
         json.dumps(
             {
                 "run_id": identity(FOLDER)["run_id"],
-                "conference": "ICDE",
                 "model": MODEL,
                 "intermediate_judges": judges,
                 "aggregators": 1,

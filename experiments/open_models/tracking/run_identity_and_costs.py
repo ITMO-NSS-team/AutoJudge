@@ -1,4 +1,4 @@
-"""Stable ICDE run identities and retained stage accounting; no Sheet
+"""Stable AutoJudge run identities and retained stage accounting; no Sheet
 credentials.
 """
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from experiments.open_models.common.paths import EXPERIMENTS_DIR
 
 BASE = EXPERIMENTS_DIR
-REGISTRY = BASE / "icde-run-registry.json"
+REGISTRY = BASE / "run-registry.json"
 CONFIG = [
     ("artifacts", "deepseek__deepseek-v4.1-flash", 2),
     ("artifacts-no-reasoning", "deepseek__deepseek-v4.1-flash", 2),
@@ -42,11 +42,23 @@ HEADERS = [
 ]
 
 
+def read_registry():
+    """Read current or historical metadata without changing run identities."""
+    path = REGISTRY
+    if not path.exists():
+        candidates = sorted(BASE.glob("*-run-registry.json"))
+        if len(candidates) > 1:
+            raise RuntimeError("Multiple historical run registries found")
+        if candidates:
+            path = candidates[0]
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def identity(root):
     key = str(Path(root).resolve().relative_to(BASE))
-    with (BASE / "icde-run-registry.lock").open("a") as lock:
+    with (BASE / "run-registry.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        d = json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {}
+        d = read_registry()
         if key not in d:
             short = (
                 key.replace("artifacts-", "")
@@ -62,12 +74,16 @@ def identity(root):
                 else "ww"
             )
             d[key] = {
-                "run_id": f"icde-{context}-{short}-{uuid.uuid4().hex[:8]}",
+                "run_id": (
+                    f"autojudge-{context}-{short}-{uuid.uuid4().hex[:8]}"
+                ),
                 "assigned_at": datetime.datetime.now(
                     datetime.timezone.utc
                 ).isoformat(),
                 "root": key,
             }
+            REGISTRY.write_text(json.dumps(d, indent=2))
+        if not REGISTRY.exists():
             REGISTRY.write_text(json.dumps(d, indent=2))
         return d[key]
 

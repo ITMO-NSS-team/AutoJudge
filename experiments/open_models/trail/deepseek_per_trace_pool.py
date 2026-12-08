@@ -226,7 +226,6 @@ class TrailExperiment:
             self.config.protocol_path,
             {
                 "run_id": self.config.run_id,
-                "conference": "ICDE",
                 "provider": "OpenCode Go Plus subscription",
                 "endpoint": self.settings.endpoint,
                 "model": self.config.model,

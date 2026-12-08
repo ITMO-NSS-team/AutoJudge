@@ -27,7 +27,7 @@ async def main():
         async def update(p, run_id):
             async with sem:
                 rec = json.loads(p.read_text())
-                out = p.parent / "icde-tags-receipt.json"
+                out = p.parent / "run-tags-receipt.json"
                 if out.exists():
                     old = json.loads(out.read_text())
                     if (
@@ -40,7 +40,10 @@ async def main():
                 try:
                     r = await c.get("/api/public/traces/" + tid)
                     r.raise_for_status()
-                    tags = set(r.json().get("tags", [])) | {"icde", run_id}
+                    tags = set(r.json().get("tags", [])) | {
+                        "autojudge",
+                        run_id,
+                    }
                     r = await c.post(
                         "/api/public/ingestion",
                         json={
@@ -101,7 +104,7 @@ async def main():
                         "project_name": v.project["name"],
                     }
                 )
-            (BASE / "icde-tag-sync-status.json").write_text(
+            (BASE / "run-tag-sync-status.json").write_text(
                 json.dumps({"time": time.time(), "runs": stats}, indent=2)
             )
             print(

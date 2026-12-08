@@ -24,7 +24,7 @@ for a, m, n in CONFIG:
     for p in root.glob("**/langfuse-receipt.json"):
         r = json.loads(p.read_text())
         total += 1
-        t = p.parent / "icde-tags-receipt.json"
+        t = p.parent / "run-tags-receipt.json"
         if t.exists():
             d = json.loads(t.read_text())
             verified += (

@@ -207,7 +207,6 @@ async def launch(n, *, config=None):
         BASE / (tag + "-protocol.json"),
         {
             "run_id": rid,
-            "conference": "ICDE",
             "model": MODEL,
             "api_model": "deepseek-v4.1-flash",
             "provider": "OpenCode Go Plus",
