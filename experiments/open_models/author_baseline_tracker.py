@@ -1,4 +1,6 @@
-"""Baseline rows using the same metrics/headers as AutoJudge; no fixed row indexes."""
+"""Baseline rows using the same metrics/headers as AutoJudge; no fixed
+row indexes.
+"""
 
 import hashlib
 import json
@@ -32,19 +34,32 @@ def ww_snapshot():
                     d.get("verified") is True
                     and d.get("run_id") == rid
                     and d.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
         coverage.append(len(rs))
         metrics.extend(
             [
-                sum(agent_matches(r["prediction"]["agent"], r["reference"]["agent"]) for r in rs)
+                sum(
+                    agent_matches(
+                        r["prediction"]["agent"], r["reference"]["agent"]
+                    )
+                    for r in rs
+                )
                 / total,
-                sum(r["prediction"]["step"] == r["reference"]["step"] for r in rs) / total,
+                sum(
+                    r["prediction"]["step"] == r["reference"]["step"]
+                    for r in rs
+                )
+                / total,
             ]
         )
         joint.append(
             sum(
-                agent_matches(r["prediction"]["agent"], r["reference"]["agent"])
+                agent_matches(
+                    r["prediction"]["agent"], r["reference"]["agent"]
+                )
                 and r["prediction"]["step"] == r["reference"]["step"]
                 for r in rs
             )
@@ -66,7 +81,27 @@ def ww_snapshot():
             starts.append(r["started"])
             ends.append(r["started"] + r.get("seconds", 0))
     complete = coverage == [58, 126] and verified == 184
-    note = f"Authors WW All-at-Once; summary-only, no DB, no GT. Hand{coverage[0]}/58 Algo{coverage[1]}/126. LF verified={verified}/184. t0 reasoninglow max65536. Authors zero-based step normalized +1 once. Fixed-denominator normalized-agent/exact-step metrics, failures incorrect; interim until complete. HTTP time=sum, not latency; wall includes pilot/retries. Missing cost calls={missing}. Same summary text/order; cached step metadata not used. Original prompt and authors output regex, no corrective judge prompts."
+    note = (
+        "Authors WW All-at-Once; summary-only, no DB, "
+        "no GT. Hand"
+        f"{coverage[0]}"
+        "/58 Algo"
+        f"{coverage[1]}"
+        "/126. LF verified="
+        f"{verified}"
+        "/184. t0 reasoninglow max65536. Authors "
+        "zero-based step normalized +1 once. "
+        "Fixed-denominator "
+        "normalized-agent/exact-step metrics, "
+        "failures incorrect; interim until complete. "
+        "HTTP time=sum, not latency; wall includes "
+        "pilot/retries. Missing cost calls="
+        f"{missing}"
+        ". Same summary text/order; cached step "
+        "metadata not used. Original prompt and "
+        "authors output regex, no corrective judge "
+        "prompts."
+    )
     summary = "Неизвестно"
     report = BASE / "stage-cost-breakdown.json"
     if report.exists():
@@ -97,7 +132,12 @@ def ww_snapshot():
         cost if starts else "TBD",
         0,
         summary,
-        f"judge-0 missing cost {missing}; pool/aggregator absent, cost0; cached shared summaries excluded from evaluation",
+        (
+            "judge-0 missing cost "
+            f"{missing}"
+            "; pool/aggregator absent, cost0; cached "
+            "shared summaries excluded from evaluation"
+        ),
     ]
     assert len(row) == len(WW_HEADERS) == 29
     return {
@@ -133,9 +173,12 @@ def trail_snapshot():
         row[22] = 0
         row[24] = 0
         row[28] = (
-            "Authors TRAIL get_prompt, verbatim; summary-only with same frozen inputs; one "
-            "judge, no pool/aggregator/DB. No category/location repairs: wrong IDs or "
-            "categories remain incorrect for scoring. "
+            "Authors TRAIL get_prompt, verbatim; "
+            "summary-only with same frozen inputs; "
+            "one judge, no pool/aggregator/DB. No "
+            "category/location repairs: wrong IDs or "
+            "categories remain incorrect for "
+            "scoring. "
         ) + row[28]
     return d
 

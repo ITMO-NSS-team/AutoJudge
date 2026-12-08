@@ -1,4 +1,4 @@
-"""Prepare metrics for a verified native Sheets update; does not claim to sync."""
+"Prepare metrics for a verified native Sheets update; does not claim to sync."
 
 import hashlib
 import json
@@ -10,7 +10,11 @@ from ww_scoring import agent_matches
 BASE = Path(__file__).resolve().parent
 CONFIG = [
     ("deepseek/deepseek-v4.1-flash", "artifacts", "reasoning enabled"),
-    ("deepseek/deepseek-v4.1-flash", "artifacts-no-reasoning", "reasoning disabled"),
+    (
+        "deepseek/deepseek-v4.1-flash",
+        "artifacts-no-reasoning",
+        "reasoning disabled",
+    ),
     ("qwen/qwen3.8-27b", "artifacts", "reasoning enabled"),
     ("openai/gpt-oss-120b", "artifacts-gptoss-low", "reasoning low"),
     ("z-ai/glm-5.3-flash", "artifacts-glm53-flash-low", "reasoning low"),
@@ -42,13 +46,19 @@ for model, artifact, mode in CONFIG:
         metrics.extend(
             [
                 sum(
-                    agent_matches(r["prediction"]["agent"], r["reference"]["agent"])
+                    agent_matches(
+                        r["prediction"]["agent"], r["reference"]["agent"]
+                    )
                     for r in results
                 )
                 / n
                 if valid
                 else "TBD",
-                sum(r["prediction"]["step"] == r["reference"]["step"] for r in results) / n
+                sum(
+                    r["prediction"]["step"] == r["reference"]["step"]
+                    for r in results
+                )
+                / n
                 if valid
                 else "TBD",
             ]
@@ -75,7 +85,9 @@ for model, artifact, mode in CONFIG:
             lf += (
                 bool(receipt.get("verified"))
                 and receipt.get("fingerprint")
-                == hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
+                == hashlib.sha256(
+                    json.dumps(result, sort_keys=True).encode()
+                ).hexdigest()
             )
         except (ValueError, OSError):
             pass
@@ -84,7 +96,16 @@ for model, artifact, mode in CONFIG:
         ("Завершён" if complete else "Незавершён; метрики по валидным")
         + "; "
         + ", ".join(coverage)
-        + f"; {mode}; t=0; без summaries, retries учтены; missing usage={unknown}; recorded cost неполный; verified LF={lf}. LF retrospective для старых попыток."
+        + (
+            "; "
+            f"{mode}"
+            "; t=0; без summaries, retries учтены; "
+            "missing usage="
+            f"{unknown}"
+            "; recorded cost неполный; verified LF="
+            f"{lf}"
+            ". LF retrospective для старых попыток."
+        )
     )
     row = [
         "Who&When Hand + Algo",
@@ -110,22 +131,35 @@ for model, artifact, mode in CONFIG:
         out,
     ]
     rows.append(row)
-# Explicitly label the three historical size pilots; never mix with full benchmarks.
+# Explicitly label the three historical size pilots; never mix with full
+# benchmarks.
 for n in [3, 4, 5]:
     root = BASE / "artifacts/deepseek__deepseek-v4.1-flash" / f"judges-{n}"
     metrics = []
     cover = []
     for sub in ["hand", "algo"]:
-        rs = [json.loads(p.read_text()) for p in (root / sub).glob("*/result.json")]
+        rs = [
+            json.loads(p.read_text())
+            for p in (root / sub).glob("*/result.json")
+        ]
         ok = [r for r in rs if r["status"] == "ok"]
         cover.append(len(ok))
         metrics.extend(
             [
-                sum(agent_matches(r["prediction"]["agent"], r["reference"]["agent"]) for r in ok)
+                sum(
+                    agent_matches(
+                        r["prediction"]["agent"], r["reference"]["agent"]
+                    )
+                    for r in ok
+                )
                 / len(rs)
                 if rs
                 else "TBD",
-                sum(r["prediction"]["step"] == r["reference"]["step"] for r in ok) / len(rs)
+                sum(
+                    r["prediction"]["step"] == r["reference"]["step"]
+                    for r in ok
+                )
+                / len(rs)
                 if rs
                 else "TBD",
             ]
@@ -144,7 +178,13 @@ for n in [3, 4, 5]:
             "TBD",
             "TBD",
             "Пилот",
-            f"Только технический пилот: Hand n={cover[0]}, Algo n={cover[1]}. Не benchmark estimate.",
+            (
+                "Только технический пилот: Hand n="
+                f"{cover[0]}"
+                ", Algo n="
+                f"{cover[1]}"
+                ". Не benchmark estimate."
+            ),
             "TBD",
             "TBD",
         ]

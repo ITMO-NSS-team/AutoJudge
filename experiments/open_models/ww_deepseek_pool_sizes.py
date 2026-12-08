@@ -1,4 +1,4 @@
-"""Fresh WW Hand+Algo runs with1,3 or6 judges on OpenCode Go; audited and gated."""
+"Fresh WW Hand+Algo runs with1,3 or6 judges on OpenCode Go; audited and gated."
 
 import argparse
 import asyncio
@@ -8,19 +8,26 @@ import statistics
 import time
 
 import pandas as pd
-import run as engine
+from autojudge.judge_eval.config import TransportSettings
 from dotenv import dotenv_values
-from experiment_config import ExperimentConfig, TransportSettings
+
+import run as engine
+from experiment_config import ExperimentConfig
 from pool_size_tracker import HEADERS
 from ww_scoring import SCORING_VERSION, agent_matches
 
 BASE = engine.BASE
 MODEL = "deepseek/deepseek-v4.1-flash"
-DATASETS = [("hand", "Hand-Crafted.parquet", 58), ("algo", "Algorithm-Generated.parquet", 126)]
+DATASETS = [
+    ("hand", "Hand-Crafted.parquet", 58),
+    ("algo", "Algorithm-Generated.parquet", 126),
+]
 
 
 def default_config(n: int) -> ExperimentConfig:
-    return ExperimentConfig(BASE, f"ww-deepseek-go-summary-db-judges-{n}-20261208", n)
+    return ExperimentConfig(
+        BASE, f"ww-deepseek-go-summary-db-judges-{n}-20261208", n
+    )
 
 
 def paths(n, config=None):
@@ -58,10 +65,14 @@ def stats(n, phase=None, started=None, *, config=None, **extra):
                     receipt.get("verified") is True
                     and receipt.get("run_id") == rid
                     and receipt.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
             if r["status"] == "ok":
-                a = agent_matches(r["prediction"]["agent"], r["reference"]["agent"])
+                a = agent_matches(
+                    r["prediction"]["agent"], r["reference"]["agent"]
+                )
                 s = r["prediction"]["step"] == r["reference"]["step"]
                 exact = r["prediction"]["agent"] == r["reference"]["agent"]
                 aa += a
@@ -81,7 +92,9 @@ def stats(n, phase=None, started=None, *, config=None, **extra):
             stage = r.get("stage", "other")
             g = "judges" if stage.startswith("judge-") else stage
             if stage.startswith("summary"):
-                raise RuntimeError("Unexpected summarization call in frozen-input condition")
+                raise RuntimeError(
+                    "Unexpected summarization call in frozen-input condition"
+                )
             calls += 1
             missing += v is None
             missing_stages[g] = missing_stages.get(g, 0) + (v is None)
@@ -101,8 +114,12 @@ def stats(n, phase=None, started=None, *, config=None, **extra):
             "joint_correct": ja,
             "strict_agent_correct": strict_agent,
             "strict_joint_correct": strict_joint,
-            "mean_successful_trace_seconds": statistics.mean(lat) if lat else None,
-            "median_successful_trace_seconds": statistics.median(lat) if lat else None,
+            "mean_successful_trace_seconds": statistics.mean(lat)
+            if lat
+            else None,
+            "median_successful_trace_seconds": statistics.median(lat)
+            if lat
+            else None,
             "api_equivalent_usd": cost if calls > missing else None,
             "stage_cost_api_equivalent_usd": stages,
             "stage_missing_cost_calls": missing_stages,
@@ -158,14 +175,16 @@ async def launch(n, *, config=None):
             ids = [f"{tid}_{i}" for i in range(1, len(row["history"]) + 1)]
             assert [step["state_id"] for step in s["steps"]] == ids
             assert (
-                engine.fetch(sub, tid, {"table_name": "who_when", "state_id": ids[0]}).get(
-                    "message"
-                )
+                engine.fetch(
+                    sub, tid, {"table_name": "who_when", "state_id": ids[0]}
+                ).get("message")
                 == "Success"
             )
             assert (
                 engine.fetch(
-                    sub, "not-this-trace", {"table_name": "who_when", "state_id": ids[0]}
+                    sub,
+                    "not-this-trace",
+                    {"table_name": "who_when", "state_id": ids[0]},
                 ).get("content")
                 is None
             )
@@ -181,7 +200,9 @@ async def launch(n, *, config=None):
     engine.dump(BASE / (tag + "-input-audit.json"), audit)
     status_path = BASE / (tag + "-status.json")
     started = (
-        json.loads(status_path.read_text())["started"] if status_path.exists() else time.time()
+        json.loads(status_path.read_text())["started"]
+        if status_path.exists()
+        else time.time()
     )
     engine.dump(
         BASE / (tag + "-protocol.json"),
@@ -191,7 +212,9 @@ async def launch(n, *, config=None):
             "model": MODEL,
             "api_model": "deepseek-v4.1-flash",
             "provider": "OpenCode Go Plus",
-            "endpoint": "https://opencode.ai/inference/go/openai/v1/chat/completions",
+            "endpoint": (
+                "https://opencode.ai/inference/go/openai/v1/chat/completions"
+            ),
             "temperature": 0,
             "reasoning": {"enabled": True},
             "max_output_tokens": 1000000,
@@ -202,48 +225,78 @@ async def launch(n, *, config=None):
             "counts": {sub: total for sub, _, total in datasets},
             "trace_concurrency": 1,
             "max_requests_per_process": 4,
-            "judge_concurrency": "parallel up to request slots;6-judge condition queues beyond4 slots",
+            "judge_concurrency": (
+                "parallel up to request slots;6-judge "
+                "condition queues beyond4 slots"
+            ),
             "parallel_conditions": ([3, 6] if n in [3, 6] else [n]),
             "comparison_judge_counts": [1, 2, 3, 6],
-            "pilot": ("2 Hand+1 Algo" if len(datasets) == 2 else "3 " + datasets[0][0])
+            "pilot": (
+                "2 Hand+1 Algo"
+                if len(datasets) == 2
+                else "3 " + datasets[0][0]
+            )
             + ", up to2 passes; LF output/fingerprint/tags gate full run",
             "full_trace_passes": 3,
             "http_attempts": 3,
             "tool_rounds": 10,
             "pool_validation_attempts": 3,
             "scoring": SCORING_VERSION
-            + " agent+joint, exact step; fixed denominators, invalid outputs wrong; strict counts retained",
-            "input_audit_sha256": engine.sha(BASE / (tag + "-input-audit.json")),
-            "runner_sha256": engine.sha(BASE / "run.py"),
-            "prompt_appendices_sha256": engine.sha(BASE / "experiment_prompts.py"),
-            "taxonomy_schema_sha256": engine.sha(
-                engine.ROOT / "src/autojudge/meta_agents/prompts/output_schema_prompts/ww_bench.py"
+            + (
+                " agent+joint, exact step; fixed "
+                "denominators, invalid outputs wrong; strict "
+                "counts retained"
             ),
-            "summarization": "frozen existing inputs, generation excluded from cost/time",
+            "input_audit_sha256": engine.sha(
+                BASE / (tag + "-input-audit.json")
+            ),
+            "runner_sha256": engine.sha(BASE / "run.py"),
+            "prompt_appendices_sha256": engine.sha(
+                engine.ROOT / "src/autojudge/meta_agents/prompts/evaluation.py"
+            ),
+            "taxonomy_schema_sha256": engine.sha(
+                engine.ROOT
+                / (
+                    "src/autojudge/meta_agents/prompts/output_sche"
+                    "ma_prompts/ww_bench.py"
+                )
+            ),
+            "summarization": (
+                "frozen existing inputs, generation excluded from cost/time"
+            ),
             "timing": (
-                "per-trace successful attempt includes pool+judges+aggregator+DB/retries; series "
-                "wall includes pilot and retries, queue/LF; HTTP sum overlaps parallel judges, "
-                "excludes slot waiting"
+                "per-trace successful attempt includes "
+                "pool+judges+aggregator+DB/retries; "
+                "series wall includes pilot and retries, "
+                "queue/LF; HTTP sum overlaps parallel "
+                "judges, excludes slot waiting"
             ),
             "cost": (
-                "API-equivalent usage.opencode.list_cost, not subscription payment; all retained "
-                "calls incl failed/retried, stage breakdown; missing usage explicit"
+                "API-equivalent "
+                "usage.opencode.list_cost, not "
+                "subscription payment; all retained "
+                "calls incl failed/retried, stage "
+                "breakdown; missing usage explicit"
             ),
             "resume": (
-                "successful answers preserved; each failed-only retry can generate a new "
+                "successful answers preserved; each "
+                "failed-only retry can generate a new "
                 "per-trace pool, as in prior WW condition"
             ),
         },
     )
     runner = engine.Runner(
-        dotenv_values("/home/alina/.config/autojudge/provider-keys.env")["OPENCODE_API_KEY"],
+        dotenv_values("/home/alina/.config/autojudge/provider-keys.env")[
+            "OPENCODE_API_KEY"
+        ],
         MODEL,
         settings=TransportSettings.deepseek_go(),
         artifact_root=root.parents[1],
         retry_failed=True,
     )
     assert (
-        runner.endpoint == "https://opencode.ai/inference/go/openai/v1/chat/completions"
+        runner.endpoint
+        == "https://opencode.ai/inference/go/openai/v1/chat/completions"
         and runner.api_model == "deepseek-v4.1-flash"
     )
 
@@ -262,7 +315,10 @@ async def launch(n, *, config=None):
         print(json.dumps(stats(n, phase, started, config=config)), flush=True)
 
     pilot = (
-        ([c for c in cases if c[0] == "hand"][:2] + [c for c in cases if c[0] == "algo"][:1])
+        (
+            [c for c in cases if c[0] == "hand"][:2]
+            + [c for c in cases if c[0] == "algo"][:1]
+        )
         if len(datasets) == 2
         else cases[:3]
     )
@@ -280,7 +336,9 @@ async def launch(n, *, config=None):
                     and receipt.get("verified") is True
                     and receipt.get("run_id") == rid
                     and receipt.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
             if all(results):
                 break
@@ -291,12 +349,29 @@ async def launch(n, *, config=None):
             for sub, row in cases:
                 await evaluate(sub, row, "running")
             s = stats(n, "running", started, attempt=attempt, config=config)
-            if all(g["valid"] == g["verified"] == g["planned"] for g in s["counts"].values()):
-                stats(n, "complete", started, sheet_sync="pending", config=config)
+            if all(
+                g["valid"] == g["verified"] == g["planned"]
+                for g in s["counts"].values()
+            ):
+                stats(
+                    n, "complete", started, sheet_sync="pending", config=config
+                )
                 return
-        stats(n, "finished_with_errors", started, sheet_sync="pending", config=config)
+        stats(
+            n,
+            "finished_with_errors",
+            started,
+            sheet_sync="pending",
+            config=config,
+        )
     except Exception as e:
-        stats(n, "blocked", started, error=type(e).__name__ + ": " + str(e), config=config)
+        stats(
+            n,
+            "blocked",
+            started,
+            error=type(e).__name__ + ": " + str(e),
+            config=config,
+        )
         raise
     finally:
         await runner.client.aclose()
@@ -310,7 +385,9 @@ def tracker(n, *, config=None):
     known = any(g["api_equivalent_usd"] is not None for g in groups)
     cost = sum(g["api_equivalent_usd"] or 0 for g in groups)
     stages = {
-        stage: sum(g["stage_cost_api_equivalent_usd"].get(stage, 0) for g in groups)
+        stage: sum(
+            g["stage_cost_api_equivalent_usd"].get(stage, 0) for g in groups
+        )
         for stage in ["pool", "judges", "aggregator"]
     }
     complete = all(g["valid"] == g["verified"] == g["planned"] for g in groups)
@@ -324,11 +401,44 @@ def tracker(n, *, config=None):
         for sub, g in s["counts"].items()
     )
     strict = "; ".join(
-        f"{sub} strictAA {g['strict_agent_correct']}/{g['planned']}, strictJoint {g['strict_joint_correct']}/{g['planned']}"
+        (
+            f"{sub}"
+            " strictAA "
+            f"{g['strict_agent_correct']}"
+            "/"
+            f"{g['planned']}"
+            ", strictJoint "
+            f"{g['strict_joint_correct']}"
+            "/"
+            f"{g['planned']}"
+        )
         for sub, g in s["counts"].items()
     )
-    notes = f"{s['phase']}; {coverage}; LF verified{sum(g['verified'] for g in groups)}/{planned}. OpenCode Go DeepSeek t0 reasoning enabled; {n}+1 per-trace; max1M, frozen summary+DB. {SCORING_VERSION}; fixed planned denominators, errors wrong. {strict}. HTTP sum overlaps parallel requests; wall includes LF/pilot/retries. Cost≈USD list_cost, not subscription payment; excludes summarization. Missing cost calls{sum(g['missing_cost_calls'] for g in groups)}. Fresh independent run; prior answers not reused."
-    label = "Who&When " + "+".join(f"{sub}{g['planned']}" for sub, g in s["counts"].items())
+    notes = (
+        f"{s['phase']}"
+        "; "
+        f"{coverage}"
+        "; LF verified"
+        f"{sum((g['verified'] for g in groups))}"
+        "/"
+        f"{planned}"
+        ". OpenCode Go DeepSeek t0 reasoning enabled; "
+        f"{n}"
+        "+1 per-trace; max1M, frozen summary+DB. "
+        f"{SCORING_VERSION}"
+        "; fixed planned denominators, errors wrong. "
+        f"{strict}"
+        ". HTTP sum overlaps parallel requests; wall "
+        "includes LF/pilot/retries. Cost≈USD "
+        "list_cost, not subscription payment; "
+        "excludes summarization. Missing cost calls"
+        f"{sum((g['missing_cost_calls'] for g in groups))}"
+        ". Fresh independent run; prior answers not "
+        "reused."
+    )
+    label = "Who&When " + "+".join(
+        f"{sub}{g['planned']}" for sub, g in s["counts"].items()
+    )
     row = [
         label,
         s["project_name"] or "Langfuse: trace pending",
@@ -354,9 +464,17 @@ def tracker(n, *, config=None):
         metric("hand", "joint_correct"),
         metric("algo", "joint_correct"),
         sum(g["http_seconds_sum"] for g in groups) / 86400,
-        *(stages[k] if known else "TBD" for k in ["pool", "judges", "aggregator"]),
+        *(
+            stages[k] if known else "TBD"
+            for k in ["pool", "judges", "aggregator"]
+        ),
         "Готовые summary; подготовка не включена",
-        json.dumps({sub: g["stage_missing_cost_calls"] for sub, g in s["counts"].items()}),
+        json.dumps(
+            {
+                sub: g["stage_missing_cost_calls"]
+                for sub, g in s["counts"].items()
+            }
+        ),
     ]
     assert len(row) == 29
     return {

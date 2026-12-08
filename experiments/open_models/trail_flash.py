@@ -1,4 +1,6 @@
-"""Frozen TRAIL summaries + isolated PostgreSQL spans; GLM Flash, gated and resumable."""
+"""Frozen TRAIL summaries + isolated PostgreSQL spans; GLM Flash, gated
+and resumable.
+"""
 
 import argparse
 import asyncio
@@ -7,13 +9,15 @@ import csv
 import io
 import json
 import math
-import runpy
 import subprocess
 import time
 from pathlib import Path
 
+from autojudge.meta_agents.prompts import evaluation as evaluation_prompts
+from autojudge.meta_agents.prompts.evaluation import trail_brevity
+from autojudge.meta_agents.prompts.output_schema_prompts import trail_bench
+
 import run as engine
-from experiment_prompts import trail_brevity
 from run_accounting import identity
 
 BASE = Path(__file__).resolve().parent
@@ -55,12 +59,12 @@ REMOVED = {
     "FAIL_TO_PASS",
     "PASS_TO_PASS",
 }
-T = runpy.run_path(
-    str(engine.ROOT / "src/autojudge/meta_agents/prompts/output_schema_prompts/trail_bench.py")
-)
+T = vars(trail_bench)
 RUN_ID = identity(ROOT)["run_id"]
 CATEGORIES = json.loads(
-    Path("/home/alina/Desktop/codegen-agent-eval/output_formats/trail.json").read_text()
+    Path(
+        "/home/alina/Desktop/codegen-agent-eval/output_formats/trail.json"
+    ).read_text()
 )["fields"][0]["item_fields"][0]["enum"]
 
 
@@ -95,7 +99,9 @@ def flatten(xs):
 
 
 def state(phase, **kw):
-    engine.dump(STATUS, {"phase": phase, "run_id": RUN_ID, "time": time.time(), **kw})
+    engine.dump(
+        STATUS, {"phase": phase, "run_id": RUN_ID, "time": time.time(), **kw}
+    )
 
 
 def prepare():
@@ -103,8 +109,10 @@ def prepare():
     audit = []
     engine.sql(
         (
-            "CREATE TABLE IF NOT EXISTS trail (subset TEXT NOT NULL,trace_id TEXT NOT "
-            "NULL,state_id TEXT NOT NULL,content JSONB NOT NULL,PRIMARY "
+            "CREATE TABLE IF NOT EXISTS trail "
+            "(subset TEXT NOT NULL,trace_id TEXT NOT "
+            "NULL,state_id TEXT NOT NULL,content "
+            "JSONB NOT NULL,PRIMARY "
             "KEY(subset,trace_id,state_id))"
         )
     )
@@ -126,7 +134,8 @@ def prepare():
                         p.stem,
                         s["span_id"],
                         json.dumps(
-                            {k: v for k, v in s.items() if k != "child_spans"}, ensure_ascii=False
+                            {k: v for k, v in s.items() if k != "child_spans"},
+                            ensure_ascii=False,
                         ),
                     ]
                 )
@@ -141,13 +150,19 @@ def prepare():
                         p.stem,
                         s["id"],
                         json.dumps(
-                            {k: v for k, v in byid[s["span_id"]].items() if k != "child_spans"},
+                            {
+                                k: v
+                                for k, v in byid[s["span_id"]].items()
+                                if k != "child_spans"
+                            },
                             ensure_ascii=False,
                         ),
                     ]
                 )
             for key in REMOVED:
-                assert f'"{key}":' not in json.dumps(summary), f"label key in summary {p.name}"
+                assert f'"{key}":' not in json.dumps(summary), (
+                    f"label key in summary {p.name}"
+                )
             engine.dump(PREP / sub / p.name, summary)
             audit.append(
                 {
@@ -166,16 +181,24 @@ def prepare():
     csv.writer(buf).writerows(rows)
     # Isolated DB, idempotent upsert, no changes to Who&When.
     q = (
-        "CREATE TEMP TABLE trail_import (LIKE trail);\nCOPY trail_import FROM STDIN WITH (FORMAT csv);\n"
+        (
+            "CREATE TEMP TABLE trail_import (LIKE "
+            "trail);\nCOPY trail_import FROM STDIN WITH "
+            "(FORMAT csv);\n"
+        )
         + buf.getvalue()
         + chr(92)
         + (
-            ".\nINSERT INTO trail SELECT DISTINCT ON (subset,trace_id,state_id) * FROM "
-            "trail_import ON CONFLICT (subset,trace_id,state_id) DO UPDATE SET "
-            "content=EXCLUDED.content;\n"
+            ".\nINSERT INTO trail SELECT DISTINCT ON "
+            "(subset,trace_id,state_id) * FROM "
+            "trail_import ON CONFLICT "
+            "(subset,trace_id,state_id) DO UPDATE "
+            "SET content=EXCLUDED.content;\n"
         )
     )
-    result = subprocess.run(engine.PG + ["-f", "-"], input=q, text=True, capture_output=True)
+    result = subprocess.run(
+        engine.PG + ["-f", "-"], input=q, text=True, capture_output=True
+    )
     if result.returncode:
         raise RuntimeError("TRAIL import failed: " + result.stderr[:500])
 
@@ -192,13 +215,21 @@ def prepare():
             "pool": "per-trace",
             "access": "frozen summary+PostgreSQL span retrieval",
             "max_output_tokens": 65536,
-            "summary_model": "Gemini 2.5 Flash (existing files; generation provenance inferred from directory names)",
-            "summarization_cost": "unknown; cached shared input, excluded from evaluation",
+            "summary_model": (
+                "Gemini 2.5 Flash (existing files; generation "
+                "provenance inferred from directory names)"
+            ),
+            "summarization_cost": (
+                "unknown; cached shared input, excluded from evaluation"
+            ),
             "counts": {"gaia": 117, "swebench": 31},
             "audit_sha256": engine.sha(PREP / "audit.json"),
             "output_schema_source": str(
                 engine.ROOT
-                / "src/autojudge/meta_agents/prompts/output_schema_prompts/trail_bench.py"
+                / (
+                    "src/autojudge/meta_agents/prompts/output_sche"
+                    "ma_prompts/trail_bench.py"
+                )
             ),
             "source_commit": subprocess.check_output(
                 ["git", "rev-parse", "HEAD"], text=True
@@ -209,13 +240,22 @@ def prepare():
             "http_attempts": 3,
             "trace_passes": 4,
             "scoring": (
-                "TRAIL original calculate_metrics; failures count as zero for location/joint, "
-                "category F1 reported over valid outputs with coverage; scores Pearson when "
-                "defined"
+                "TRAIL original calculate_metrics; "
+                "failures count as zero for "
+                "location/joint, category F1 reported "
+                "over valid outputs with coverage; "
+                "scores Pearson when defined"
             ),
         },
     )
-    print("prepared", len(audit), "traces", len(rows), "retrieval records", flush=True)
+    print(
+        "prepared",
+        len(audit),
+        "traces",
+        len(rows),
+        "retrieval records",
+        flush=True,
+    )
 
 
 def fetch(sub, tid, args):
@@ -246,8 +286,9 @@ TRAIL_TOOL = {
     "function": {
         "name": "get_content_tool",
         "description": (
-            "Get original span from PostgreSQL, without labels. state_id is a summary id or "
-            "span_id from the current trace."
+            "Get original span from PostgreSQL, "
+            "without labels. state_id is a summary "
+            "id or span_id from the current trace."
         ),
         "parameters": {
             "type": "object",
@@ -290,8 +331,11 @@ class TrailRunner(engine.Runner):
         config = getattr(self, "config", None)
         return config.run_id if config else RUN_ID
 
-    async def agent(self, path, stage, instructions, payload, subset, tid, tools=True):
-        # TRAIL inventories all supported errors; it must not inherit WW's word caps.
+    async def agent(
+        self, path, stage, instructions, payload, subset, tid, tools=True
+    ):
+        # TRAIL inventories all supported errors; it must not inherit WW's word
+        # caps.
         return await self.run_agent(
             path,
             stage,
@@ -311,31 +355,28 @@ class TrailRunner(engine.Runner):
             judge_output_format=T["output_schema"],
             examples=engine.P["examples_tools"],
         )
-        prompt += (
-            '\nMANDATORY: Return a JSON object {"judges":[...]}, containing exactly '
-            + str(self.intermediate_judges)
-            + (
-                " intermediate judges and one FINAL_AGGREGATOR with unique names, instructions "
-                "and mcp_tools. Use table_name trail. Final aggregator must return the supplied "
-                "TRAIL errors/scores schema, never an agent/step verdict."
-            )
+        prompt += evaluation_prompts.trail_pool_requirement(
+            self.intermediate_judges
         )
         for attempt in range(3):
-            pool = engine.parse(await self.agent(path, "pool", prompt, payload, sub, tid, False))
+            pool = engine.parse(
+                await self.agent(
+                    path, "pool", prompt, payload, sub, tid, False
+                )
+            )
             pool = pool["judges"] if isinstance(pool, dict) else pool
             mids = [x for x in pool if x["name"] != "FINAL_AGGREGATOR"]
             aggs = [x for x in pool if x["name"] == "FINAL_AGGREGATOR"]
             if (
                 len(mids) == self.intermediate_judges
                 and len(aggs) == 1
-                and len({x["name"] for x in pool}) == self.intermediate_judges + 1
+                and len({x["name"] for x in pool})
+                == self.intermediate_judges + 1
             ):
                 break
             engine.dump(path / f"invalid-pool-{time.time_ns()}.json", pool)
-            prompt += (
-                " CORRECTION: exactly "
-                + str(self.intermediate_judges)
-                + " intermediate judges and ONE FINAL_AGGREGATOR."
+            prompt += evaluation_prompts.trail_pool_correction(
+                self.intermediate_judges
             )
         else:
             raise ValueError("Invalid pool after 3 attempts")
@@ -349,16 +390,15 @@ class TrailRunner(engine.Runner):
         if rp.exists():
             prior = json.loads(rp.read_text())
             if prior["status"] == "ok":
-                await self.tracing.publish(path, prior, self.model, retrospective=False)
+                await self.tracing.publish(
+                    path, prior, self.model, retrospective=False
+                )
                 return
             rp.rename(path / f"result-previous-{time.time_ns()}.json")
         started = time.time()
         summary = json.loads((PREP / sub / (tid + ".json")).read_text())
         payload = {
-            "query": (
-                "Evaluate this agent execution using the TRAIL taxonomy. Locate errors by their "
-                "original span_id, not a step number."
-            ),
+            "query": (evaluation_prompts.TRAIL_QUERY),
             "history_for_evaluating": summary,
             "table_name": "trail",
             "valid_span_ids": case["spans"],
@@ -371,12 +411,23 @@ class TrailRunner(engine.Runner):
             engine.dump(path / "pool.json", pool)
             outputs = await asyncio.gather(
                 *[
-                    self.agent(path, f"judge-{i}", j["instructions"], payload, sub, tid)
+                    self.agent(
+                        path,
+                        f"judge-{i}",
+                        j["instructions"],
+                        payload,
+                        sub,
+                        tid,
+                    )
                     for i, j in enumerate(mids)
                 ]
             )
             findings = [
-                {"node_name": j["name"], "node_role": j["instructions"], "output": o}
+                {
+                    "node_name": j["name"],
+                    "node_role": j["instructions"],
+                    "output": o,
+                }
                 for j, o in zip(mids, outputs)
             ]
             engine.dump(path / "findings.json", findings)
@@ -384,19 +435,20 @@ class TrailRunner(engine.Runner):
                 aggs[0]["instructions"]
                 + "\n"
                 + T["output_schema"]
-                + "\nSTRICT: category must be exactly one of "
+                + evaluation_prompts.TRAIL_CATEGORY_PREFIX
                 + json.dumps(CATEGORIES)
-                + (
-                    ". location must be copied EXACTLY from valid_span_ids, a 16-character span ID. "
-                    "Never append _step or use summary record id. Return scores as a list containing "
-                    "one object."
-                )
+                + (evaluation_prompts.TRAIL_LOCATION_RULES)
             )
             final_payload = {**payload, "parent_nodes": findings}
             for validation_attempt in range(3):
                 final = engine.parse(
                     await self.agent(
-                        path, "aggregator", final_instructions, final_payload, sub, tid
+                        path,
+                        "aggregator",
+                        final_instructions,
+                        final_payload,
+                        sub,
+                        tid,
                     )
                 )
                 try:
@@ -412,15 +464,17 @@ class TrailRunner(engine.Runner):
                         "previous_invalid_verdict": final,
                         "validation_error": str(e),
                         "correction": (
-                            "Fix ALL category and location fields. Use only allowed category leaves and "
-                            "exact valid_span_ids. Preserve supported evidence."
+                            evaluation_prompts.TRAIL_VERDICT_CORRECTION
                         ),
                     }
             else:
                 raise ValueError("Verdict invalid after 3 validation attempts")
             result = {"status": "ok", "prediction": final}
         except Exception as e:
-            result = {"status": "failed", "error": type(e).__name__ + ": " + str(e)}
+            result = {
+                "status": "failed",
+                "error": type(e).__name__ + ": " + str(e),
+            }
         result.update(
             run_id=self.run_id,
             subset=sub,
@@ -429,7 +483,9 @@ class TrailRunner(engine.Runner):
             seconds=time.time() - started,
         )
         engine.dump(rp, result)
-        await self.tracing.publish(path, result, self.model, retrospective=False)
+        await self.tracing.publish(
+            path, result, self.model, retrospective=False
+        )
         print(sub, tid, result["status"], result.get("error", ""), flush=True)
 
 
@@ -443,11 +499,19 @@ def validate(d, spans):
     for e in d["errors"]:
         if not all(
             isinstance(e.get(k), str)
-            for k in ["category", "location", "impact", "evidence", "description"]
+            for k in [
+                "category",
+                "location",
+                "impact",
+                "evidence",
+                "description",
+            ]
         ):
             raise ValueError("Invalid error fields")
         if e["category"] not in CATEGORIES:
-            raise ValueError("Category must be an exact taxonomy leaf: " + e["category"])
+            raise ValueError(
+                "Category must be an exact taxonomy leaf: " + e["category"]
+            )
         if e["location"] not in spans:
             raise ValueError("Error location is not a span in the trace")
         if e["impact"] not in ["LOW", "MEDIUM", "HIGH"]:
@@ -472,20 +536,27 @@ def validate(d, spans):
 def counts():
     out = {}
     for sub, *_, total in GROUPS:
-        rs = [json.loads(p.read_text()) for p in (ROOT / sub).glob("*/result.json")]
+        rs = [
+            json.loads(p.read_text())
+            for p in (ROOT / sub).glob("*/result.json")
+        ]
         ok = [r for r in rs if r["status"] == "ok"]
         out[sub] = {
             "expected": total,
             "valid": len(ok),
             "failed": len(rs) - len(ok),
-            "receipts": len(list((ROOT / sub).glob("*/langfuse-receipt.json"))),
+            "receipts": len(
+                list((ROOT / sub).glob("*/langfuse-receipt.json"))
+            ),
         }
     return out
 
 
 async def launch():
     configure()
-    key = engine.dotenv_values("/home/alina/Desktop/AutoJudge/.env")["OPENROUTER_API_KEY"]
+    key = engine.dotenv_values("/home/alina/Desktop/AutoJudge/.env")[
+        "OPENROUTER_API_KEY"
+    ]
     runner = TrailRunner(key, MODEL)
     cases = json.loads((PREP / "audit.json").read_text())
     pilot = [x for x in cases if x["subset"] == "gaia"][:2] + [
@@ -506,18 +577,18 @@ async def launch():
             ):
                 state("pilot_failed", counts=counts())
                 return
-        # Force one DB tool call to test actual model->DB->Langfuse tool plumbing before full run.
+        # Force one DB tool call to test actual model->DB->Langfuse tool
+        # plumbing before full run.
         case = pilot[0]
         p = ROOT / "_preflight" / "db-smoke"
-        summary = json.loads((PREP / case["subset"] / (case["trace_id"] + ".json")).read_text())
+        summary = json.loads(
+            (PREP / case["subset"] / (case["trace_id"] + ".json")).read_text()
+        )
         sid = summary["step_by_step_summary"][0]["id"]
         await runner.agent(
             p,
             "db-smoke",
-            (
-                "You MUST call get_content_tool exactly once with the supplied state_id and "
-                "table_name trail. After receiving it, reply OK."
-            ),
+            (evaluation_prompts.TRAIL_DB_SMOKE),
             {"state_id": sid, "table_name": "trail"},
             case["subset"],
             case["trace_id"],
@@ -534,17 +605,27 @@ async def launch():
         await runner.tracing.publish(p, smoke, MODEL, retrospective=False)
         for attempt in range(1, 5):
             state(
-                "full_grid", attempt=attempt, pilot_valid=3, db_smoke_verified=True, counts=counts()
+                "full_grid",
+                attempt=attempt,
+                pilot_valid=3,
+                db_smoke_verified=True,
+                counts=counts(),
             )
             for start in range(0, len(cases), 2):
-                await asyncio.gather(*(runner.evaluate(c) for c in cases[start : start + 2]))
+                await asyncio.gather(
+                    *(runner.evaluate(c) for c in cases[start : start + 2])
+                )
             c = counts()
             if all(x["valid"] == x["expected"] for x in c.values()):
                 state("complete", counts=c, sheet_sync="pending")
                 return
         state("needs_inspection", counts=counts())
     except Exception as e:
-        state("runtime_or_tracing_failure", error=type(e).__name__ + ": " + str(e), counts=counts())
+        state(
+            "runtime_or_tracing_failure",
+            error=type(e).__name__ + ": " + str(e),
+            counts=counts(),
+        )
         raise
     finally:
         await runner.client.aclose()

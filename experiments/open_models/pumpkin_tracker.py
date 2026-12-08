@@ -1,4 +1,6 @@
-"""Pumpkin binary metrics, verified run coverage and subscription cost disclosure."""
+"""Pumpkin binary metrics, verified run coverage and subscription cost
+disclosure.
+"""
 
 import collections
 import hashlib
@@ -53,7 +55,9 @@ def snapshot(method):
         starts = []
         ends = []
         project = None
-        labels = {c["trace_id"]: c["reference"] for c in cs if c["subset"] == sub}
+        labels = {
+            c["trace_id"]: c["reference"] for c in cs if c["subset"] == sub
+        }
         for p in (root / sub).glob("*/result.json"):
             r = json.loads(p.read_text())
             y = labels[p.parent.name]
@@ -80,7 +84,9 @@ def snapshot(method):
                     d.get("verified") is True
                     and d.get("run_id") == rid
                     and d.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
         calls = collections.Counter()
         for p in (root / sub).glob("*/calls/*.json"):
@@ -89,7 +95,9 @@ def snapshot(method):
             inp += u.get("prompt_tokens", 0)
             out += u.get("completion_tokens", 0)
             seconds += r.get("seconds", 0)
-            calls["judges" if r["stage"].startswith("judge-") else r["stage"]] += 1
+            calls[
+                "judges" if r["stage"].startswith("judge-") else r["stage"]
+            ] += 1
             if "started" in r:
                 starts.append(r["started"])
                 ends.append(r["started"] + r.get("seconds", 0))
@@ -105,12 +113,50 @@ def snapshot(method):
                 f1,
                 f1fail,
                 (f1 + f1fail) / 2,
-                ((tp / positive if positive else 0) + (tn / negative if negative else 0)) / 2,
+                (
+                    (tp / positive if positive else 0)
+                    + (tn / negative if negative else 0)
+                )
+                / 2,
             ]
             if observed
             else ["TBD"] * 5
         )
-        note = f"{method}; full raw trace+original normalizer EvaluationInput; no summaries/tools. Same input SHA across methods. Label=derived GAIA answer_exact_match, not human metric agreement. Positive/negative={positive}/{negative}; TP/TN/FP/FN={tp}/{tn}/{fp}/{fn}. Coverage valid{valid}, failed{failed}, planned{total}; LF verified{verified}. Invalid outputs counted wrong (FN on positive, FP on negative). Interim until complete. Stage calls={dict(calls)}; subscription cost allocation unknown, not zero; HTTP sum excludes queue, wall includes pauses. Source-prompts/runtime adaptation in protocol."
+        note = (
+            f"{method}"
+            "; full raw trace+original normalizer "
+            "EvaluationInput; no summaries/tools. Same "
+            "input SHA across methods. Label=derived GAIA "
+            "answer_exact_match, not human metric "
+            "agreement. Positive/negative="
+            f"{positive}"
+            "/"
+            f"{negative}"
+            "; TP/TN/FP/FN="
+            f"{tp}"
+            "/"
+            f"{tn}"
+            "/"
+            f"{fp}"
+            "/"
+            f"{fn}"
+            ". Coverage valid"
+            f"{valid}"
+            ", failed"
+            f"{failed}"
+            ", planned"
+            f"{total}"
+            "; LF verified"
+            f"{verified}"
+            ". Invalid outputs counted wrong (FN on "
+            "positive, FP on negative). Interim until "
+            "complete. Stage calls="
+            f"{dict(calls)}"
+            "; subscription cost allocation unknown, not "
+            "zero; HTTP sum excludes queue, wall includes "
+            "pauses. Source-prompts/runtime adaptation in "
+            "protocol."
+        )
         row = [
             f"Pumpkin {sub}",
             project or "Pending server verification",
@@ -122,7 +168,9 @@ def snapshot(method):
             6 if method == "authors" else 2,
             1,
             "FULL trace; no tools",
-            "fixed6-rubric ensemble" if method == "authors" else "per-trace generated2",
+            "fixed6-rubric ensemble"
+            if method == "authors"
+            else "per-trace generated2",
             "Завершён" if complete else status["phase"],
             valid,
             total,
@@ -148,7 +196,9 @@ def snapshot(method):
                 "expected": total,
                 "verified": verified,
                 "complete": complete,
-                "destination_tab": "Pumpkin" if complete else "Тестовые и неполные",
+                "destination_tab": "Pumpkin"
+                if complete
+                else "Тестовые и неполные",
             }
         )
     return {

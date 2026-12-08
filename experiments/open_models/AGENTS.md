@@ -1,3 +1,17 @@
+# Code organization and style
+
+Reusable code belongs under `src/autojudge`, not in examples or experiment entry
+points. Shared prompts live in `autojudge.meta_agents.prompts`; import templates
+and schemas normally, never execute library source through AST/exec/runpy.
+Preserve exact prompt text when refactoring an existing experiment. Shared
+transport settings live in `autojudge.judge_eval.config`.
+
+Follow PEP 8: four-space indentation, snake_case names, explicit imports,
+79-character lines and readable functions. The local Ruff configuration enables
+E/W/N/I checks. Run lint, formatter checks and relevant offline tests before
+pushing. Existing public APIs and experiment artifact identities must remain
+compatible. Do not restart paid jobs just to test a structural refactor.
+
 # Experiment tracking
 
 The user explicitly authorized updating this Google Sheet after every evaluation

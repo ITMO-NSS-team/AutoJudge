@@ -1,4 +1,6 @@
-"""Stable ICDE run identities and retained stage accounting; no Sheet credentials."""
+"""Stable ICDE run identities and retained stage accounting; no Sheet
+credentials.
+"""
 
 import collections
 import datetime
@@ -19,8 +21,15 @@ CONFIG = [
     ("artifacts", "z-ai__glm-5.3", 2),
     ("artifacts-qwen36-fast", "qwen__qwen3.6-35b-a3b", 2),
     *[("artifacts", "deepseek__deepseek-v4.1-flash", n) for n in [3, 4, 5]],
-    ("artifacts-deepseek-go-latency-20261204", "deepseek__deepseek-v4.1-flash", 2),
-    *[(f"artifacts-glm53-flash-low-judges-{n}", "z-ai__glm-5.3-flash", n) for n in [3, 4, 5]],
+    (
+        "artifacts-deepseek-go-latency-20261204",
+        "deepseek__deepseek-v4.1-flash",
+        2,
+    ),
+    *[
+        (f"artifacts-glm53-flash-low-judges-{n}", "z-ai__glm-5.3-flash", n)
+        for n in [3, 4, 5]
+    ],
 ]
 HEADERS = [
     "Pool cost $ (recorded)",
@@ -43,10 +52,18 @@ def identity(root):
                 .replace("/", "-")
                 .replace("__", "-")
             )
-            context = "pumpkin" if "pumpkin" in key else "trail" if "trail" in key else "ww"
+            context = (
+                "pumpkin"
+                if "pumpkin" in key
+                else "trail"
+                if "trail" in key
+                else "ww"
+            )
             d[key] = {
                 "run_id": f"icde-{context}-{short}-{uuid.uuid4().hex[:8]}",
-                "assigned_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                "assigned_at": datetime.datetime.now(
+                    datetime.timezone.utc
+                ).isoformat(),
                 "root": key,
             }
             REGISTRY.write_text(json.dumps(d, indent=2))
@@ -55,7 +72,9 @@ def identity(root):
 
 def breakdown(root):
     root = Path(root)
-    st = collections.defaultdict(lambda: {"calls": 0, "missing_cost": 0, "recorded_usd": 0.0})
+    st = collections.defaultdict(
+        lambda: {"calls": 0, "missing_cost": 0, "recorded_usd": 0.0}
+    )
     summary_sources = set()
     traces = set()
 
@@ -67,7 +86,9 @@ def breakdown(root):
         s = stage_override or r.get("stage", "unknown")
         u = r.get("response", {}).get("usage", {})
         v = st[s]
-        subscription = any(x in r.get("endpoint", "") for x in ["opencode.ai", "api.z.ai"])
+        subscription = any(
+            x in r.get("endpoint", "") for x in ["opencode.ai", "api.z.ai"]
+        )
         amount = None if subscription else u.get("cost")
         v["calls"] += 1
         v["missing_cost"] += amount is None
@@ -118,16 +139,20 @@ def breakdown(root):
         else "TBD"
         for g in ["pool", "judges", "aggregator", "shared_summary"]
     ]
-    note = (
-        "; ".join(
-            f"{g}: missing cost {v['missing_cost']}/{v['calls']}"
-            for g, v in groups.items()
-            if v["calls"]
-        )
-        + f"; shared summary covers {len(traces)} traces, reused input preparation, not charged again"
+    note = "; ".join(
+        f"{g}: missing cost {v['missing_cost']}/{v['calls']}"
+        for g, v in groups.items()
+        if v["calls"]
+    ) + (
+        "; shared summary covers "
+        f"{len(traces)}"
+        " traces, reused input preparation, not "
+        "charged again"
     )
     if groups["other"]["calls"]:
-        note += "; other evaluation USD=" + str(groups["other"]["recorded_usd"])
+        note += "; other evaluation USD=" + str(
+            groups["other"]["recorded_usd"]
+        )
     return {"stages": dict(st), "groups": groups, "values": vals + [note]}
 
 

@@ -13,15 +13,25 @@ while True:
         jobs = []
         for kind in ["ww", "trail", "pumpkin"]:
             for method in ["authors", "autojudge"]:
-                tag, root, rid = p.setup(method) if kind == "pumpkin" else f.setup(kind, method)
-                counts = p.counts(method) if kind == "pumpkin" else f.counts(kind, method)
+                tag, root, rid = (
+                    p.setup(method)
+                    if kind == "pumpkin"
+                    else f.setup(kind, method)
+                )
+                counts = (
+                    p.counts(method)
+                    if kind == "pumpkin"
+                    else f.counts(kind, method)
+                )
                 state = json.loads((BASE / (tag + "-status.json")).read_text())
                 pending = []
                 errors = collections.Counter()
                 tools = 0
                 for file in root.glob("**/pending/*.json"):
                     d = json.loads(file.read_text())
-                    idle = time.time() - d.get("last_activity", d.get("started", time.time()))
+                    idle = time.time() - d.get(
+                        "last_activity", d.get("started", time.time())
+                    )
                     pending.append(
                         {
                             "stage": d.get("stage"),
@@ -65,6 +75,11 @@ while True:
             break
     except (OSError, ValueError) as e:
         (BASE / "zai-monitor-warning.json").write_text(
-            json.dumps({"time": time.time(), "error": type(e).__name__ + ": " + str(e)})
+            json.dumps(
+                {
+                    "time": time.time(),
+                    "error": type(e).__name__ + ": " + str(e),
+                }
+            )
         )
     time.sleep(30)

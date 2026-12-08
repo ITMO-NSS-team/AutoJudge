@@ -9,7 +9,9 @@ import httpx
 
 BASE = Path(__file__).resolve().parent
 registry = json.loads((BASE / "icde-run-registry.json").read_text())
-models = httpx.get("https://openrouter.ai/api/v1/models", timeout=40).json()["data"]
+models = httpx.get("https://openrouter.ai/api/v1/models", timeout=40).json()[
+    "data"
+]
 prices = {
     m["id"]: m["pricing"]
     for m in models
@@ -59,34 +61,52 @@ for key, entry in registry.items():
                 continue
             price = prices[model]
             cached = min(
-                u.get("prompt_tokens_details", {}).get("cached_tokens", 0), u["prompt_tokens"]
+                u.get("prompt_tokens_details", {}).get("cached_tokens", 0),
+                u["prompt_tokens"],
             )
             v = (
                 (u["prompt_tokens"] - cached) * float(price["prompt"])
-                + cached * float(price.get("input_cache_read", price["prompt"]))
+                + cached
+                * float(price.get("input_cache_read", price["prompt"]))
                 + u.get("completion_tokens", 0) * float(price["completion"])
             )
             g["token_estimate_calls"] += 1
         else:
             g["missing_usage"] += 1
             continue
-        group = "judges" if stage.startswith("judge-") or stage.startswith("metric-") else stage
+        group = (
+            "judges"
+            if stage.startswith("judge-") or stage.startswith("metric-")
+            else stage
+        )
         if group not in ["pool", "judges", "aggregator"]:
             group = "judges" if "authors" in key else "other"
         g["total"] += v
         g["stages"][group] += v
     if groups:
-        out.append({"run_id": entry["run_id"], "root": str(root), "splits": dict(groups)})
+        out.append(
+            {
+                "run_id": entry["run_id"],
+                "root": str(root),
+                "splits": dict(groups),
+            }
+        )
 report = {
     "checked_at": time.time(),
     "pricing_source": "https://openrouter.ai/api/v1/models",
     "pricing": prices,
     "method": (
-        "OpenCode usage.opencode.list_cost when present; otherwise tokens incl reasoning "
-        "× current public OpenRouter rate for exact model. Not actual subscription "
-        "payment. Excludes summaries; retains retries with usage. Missing usage not zero."
+        "OpenCode usage.opencode.list_cost when "
+        "present; otherwise tokens incl "
+        "reasoning × current public OpenRouter "
+        "rate for exact model. Not actual "
+        "subscription payment. Excludes "
+        "summaries; retains retries with usage. "
+        "Missing usage not zero."
     ),
     "runs": out,
 }
-(BASE / "subscription-cost-estimates.json").write_text(json.dumps(report, indent=2))
+(BASE / "subscription-cost-estimates.json").write_text(
+    json.dumps(report, indent=2)
+)
 print(json.dumps(report))

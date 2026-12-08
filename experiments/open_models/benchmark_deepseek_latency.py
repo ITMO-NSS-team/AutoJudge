@@ -1,16 +1,17 @@
-"""Ten fresh sequential evaluations; exclude summaries and separate LF export."""
+"Ten fresh sequential evaluations; exclude summaries and separate LF export."
 
 import asyncio
 import hashlib
 import json
 import os
-import statistics
 import time
 from pathlib import Path
+from statistics import mean, median
 
 import pandas as pd
-import run
 from dotenv import dotenv_values
+
+import run
 
 BASE = Path(__file__).resolve().parent
 TAG = "deepseek-go-latency-20261204"
@@ -22,7 +23,9 @@ def save(name, obj):
 
 async def main():
     os.environ.update(
-        WW_API_ENDPOINT="https://opencode.ai/inference/go/openai/v1/chat/completions",
+        WW_API_ENDPOINT=(
+            "https://opencode.ai/inference/go/openai/v1/chat/completions"
+        ),
         WW_API_MODEL="deepseek-v4.1-flash",
         WW_PROVIDER="go",
     )
@@ -30,7 +33,9 @@ async def main():
     run.MAX_OUTPUT_TOKENS = 1000000
     run.RETRY_FAILED = True
     run.ART = BASE / ("artifacts-" + TAG)
-    key = dotenv_values("/home/alina/.config/autojudge/provider-keys.env")["OPENCODE_API_KEY"]
+    key = dotenv_values(("/home/alina/.config/autojudge/provider-keys.env"))[
+        "OPENCODE_API_KEY"
+    ]
     selected = []
     for subset, fname in [
         ("hand", "Hand-Crafted.parquet"),
@@ -57,7 +62,9 @@ async def main():
                         "trace_id": tid,
                         "steps": int(row["step_count"]),
                         "length_quantile": quantile,
-                        "summary_sha256": hashlib.sha256(summary.read_bytes()).hexdigest(),
+                        "summary_sha256": hashlib.sha256(
+                            summary.read_bytes()
+                        ).hexdigest(),
                     },
                 )
             )
@@ -75,15 +82,23 @@ async def main():
             "judge_concurrency": "parallel",
             "summarization": "excluded; frozen summaries required",
             "latency": (
-                "result.seconds: start evaluation to final verdict, includes retries/DB/pool "
+                "result.seconds: start evaluation to "
+                "final verdict, includes retries/DB/pool "
                 "generation; LF read-back separate"
             ),
-            "selection": "five length quantiles per split, independent of labels/predictions",
+            "selection": (
+                "five length quantiles per split, independent "
+                "of labels/predictions"
+            ),
             "cases": [x[2] for x in selected],
         },
     )
     old_file = BASE / (TAG + "-report.json")
-    old_cases = json.loads(old_file.read_text()).get("cases", []) if old_file.exists() else []
+    old_cases = (
+        json.loads(old_file.read_text()).get("cases", [])
+        if old_file.exists()
+        else []
+    )
     runner = run.Runner(key, run.MODEL)
     results = []
     try:
@@ -112,7 +127,13 @@ async def main():
             t = time.perf_counter()
             await runner.trace(subset, row, 2)
             wall = time.perf_counter() - t
-            path = run.ART / run.MODEL.replace("/", "__") / "judges-2" / subset / meta["trace_id"]
+            path = (
+                run.ART
+                / run.MODEL.replace("/", "__")
+                / "judges-2"
+                / subset
+                / meta["trace_id"]
+            )
             result = json.loads((path / "result.json").read_text())
             receipt = json.loads((path / "langfuse-receipt.json").read_text())
             if prior:
@@ -136,17 +157,26 @@ async def main():
             print(json.dumps(item, ensure_ascii=False), flush=True)
             summary = {}
             for sub in ["hand", "algo"]:
-                vals = [r["evaluation_seconds"] for r in results if r["subset"] == sub]
+                vals = [
+                    r["evaluation_seconds"]
+                    for r in results
+                    if r["subset"] == sub
+                ]
                 if vals:
                     summary[sub] = {
                         "n": len(vals),
-                        "valid": sum(r["status"] == "ok" for r in results if r["subset"] == sub),
-                        "mean_seconds": statistics.mean(vals),
-                        "median_seconds": statistics.median(vals),
+                        "valid": sum(
+                            r["status"] == "ok"
+                            for r in results
+                            if r["subset"] == sub
+                        ),
+                        "mean_seconds": mean(vals),
+                        "median_seconds": median(vals),
                         "min_seconds": min(vals),
                         "max_seconds": max(vals),
-                        "mean_seconds_including_failed_attempts": statistics.mean(
-                            r["evaluation_seconds"] + r.get("previous_failed_attempt_seconds", 0)
+                        "mean_seconds_including_failed_attempts": mean(
+                            r["evaluation_seconds"]
+                            + r.get("previous_failed_attempt_seconds", 0)
                             for r in results
                             if r["subset"] == sub
                         ),
@@ -154,7 +184,12 @@ async def main():
             save(TAG + "-report.json", {"cases": results, "summary": summary})
         save(
             TAG + "-status.json",
-            {"phase": "complete", "done": len(results), "total": 10, "summary": summary},
+            {
+                "phase": "complete",
+                "done": len(results),
+                "total": 10,
+                "summary": summary,
+            },
         )
     finally:
         await runner.client.aclose()

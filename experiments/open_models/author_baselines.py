@@ -1,4 +1,6 @@
-"""Pinned authors' WW All-at-Once / TRAIL judge prompts on frozen summaries only."""
+"""Pinned authors' WW All-at-Once / TRAIL judge prompts on frozen
+summaries only.
+"""
 
 import argparse
 import ast
@@ -11,13 +13,16 @@ import time
 from pathlib import Path
 
 import pandas as pd
+
 import run as engine
 from run_accounting import identity
 
 BASE = engine.BASE
 MODEL = "z-ai/glm-5.3-flash"
 WW_SOURCE = BASE / "author_sources/ww/Automated_FA/Lib/utils.py"
-TRAIL_SOURCE = Path("/home/alina/Desktop/trail-benchmark/benchmarking/run_eval.py")
+TRAIL_SOURCE = Path(
+    ("/home/alina/Desktop/trail-benchmark/benchmarking/run_eval.py")
+)
 TRAIL_SCORER = TRAIL_SOURCE.parent / "calculate_scores.py"
 
 
@@ -28,9 +33,14 @@ def setup(kind):
 
 
 def ww_messages(question, summary):
-    # Evaluate the original prompt AST verbatim, substituting summary text for history and leaving GT empty.
+    # Evaluate the original prompt AST verbatim, substituting summary text for
+    # history and leaving GT empty.
     tree = ast.parse(WW_SOURCE.read_text())
-    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "all_at_once")
+    fn = next(
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "all_at_once"
+    )
     loop = next(n for n in fn.body if isinstance(n, ast.For))
     assignments = {
         n.targets[0].id: n.value
@@ -39,13 +49,25 @@ def ww_messages(question, summary):
     }
     chat = "\n".join(f"{s['agent']}: {s['summary']}" for s in summary["steps"])
     ns = {"problem": question, "ground_truth": "", "chat_content": chat}
-    ns["prompt"] = eval(compile(ast.Expression(assignments["prompt"]), str(WW_SOURCE), "eval"), ns)
-    return eval(compile(ast.Expression(assignments["messages"]), str(WW_SOURCE), "eval"), ns)
+    ns["prompt"] = eval(
+        compile(ast.Expression(assignments["prompt"]), str(WW_SOURCE), "eval"),
+        ns,
+    )
+    return eval(
+        compile(
+            ast.Expression(assignments["messages"]), str(WW_SOURCE), "eval"
+        ),
+        ns,
+    )
 
 
 def trail_messages(summary, serialized=None):
     tree = ast.parse(TRAIL_SOURCE.read_text())
-    tree.body = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "get_prompt"]
+    tree.body = [
+        n
+        for n in tree.body
+        if isinstance(n, ast.FunctionDef) and n.name == "get_prompt"
+    ]
     ns = {}
     exec(compile(tree, str(TRAIL_SOURCE), "exec"), ns)
     return [
@@ -63,7 +85,10 @@ def trail_messages(summary, serialized=None):
 def cases(kind):
     out = []
     if kind == "ww":
-        for sub, f in [("hand", "Hand-Crafted.parquet"), ("algo", "Algorithm-Generated.parquet")]:
+        for sub, f in [
+            ("hand", "Hand-Crafted.parquet"),
+            ("algo", "Algorithm-Generated.parquet"),
+        ]:
             for _, r in pd.read_parquet(BASE / "data" / f).iterrows():
                 tid = str(r["question_ID"])
                 p = BASE / "summaries" / sub / (tid + ".json")
@@ -88,7 +113,12 @@ def cases(kind):
                 )
     else:
         for c in json.loads((BASE / "trail-prepared/audit.json").read_text()):
-            p = BASE / "trail-prepared" / c["subset"] / (c["trace_id"] + ".json")
+            p = (
+                BASE
+                / "trail-prepared"
+                / c["subset"]
+                / (c["trace_id"] + ".json")
+            )
             summary = json.loads(p.read_text())
             out.append(
                 {
@@ -107,7 +137,9 @@ def parse_output(kind, text):
         a = re.search(r"Agent Name:\s*([\w_]+)", text, re.I)
         s = re.search(r"Step Number:\s*(\d+)", text, re.I)
         if not a or not s:
-            raise ValueError("WW authors output parser: Agent Name/Step Number absent")
+            raise ValueError(
+                ("WW authors output parser: Agent Name/Step Number absent")
+            )
         reason = re.search(r"Reason for Mistake:\s*(.*)", text, re.I | re.S)
         return {
             "agent": a.group(1),
@@ -120,12 +152,15 @@ def parse_output(kind, text):
     tree.body = [
         n
         for n in tree.body
-        if isinstance(n, ast.FunctionDef) and n.name == "extract_json_from_text"
+        if isinstance(n, ast.FunctionDef)
+        and n.name == "extract_json_from_text"
     ]
     ns = {"json": json, "re": re, "Dict": dict}
     exec(compile(tree, str(TRAIL_SCORER), "exec"), ns)
     d = ns["extract_json_from_text"](text)
-    if not isinstance(d.get("errors"), list) or not isinstance(d.get("scores"), list):
+    if not isinstance(d.get("errors"), list) or not isinstance(
+        d.get("scores"), list
+    ):
         raise ValueError("TRAIL errors/scores lists absent")
     if any(not isinstance(e, dict) for e in d["errors"]):
         raise ValueError("TRAIL malformed error records")
@@ -137,13 +172,23 @@ def state(kind, phase, **kw):
     tag, root, rid = setup(kind)
     engine.dump(
         BASE / (tag + "-status.json"),
-        {"benchmark": kind, "phase": phase, "run_id": rid, "time": time.time(), **kw},
+        {
+            "benchmark": kind,
+            "phase": phase,
+            "run_id": rid,
+            "time": time.time(),
+            **kw,
+        },
     )
 
 
 def counts(kind):
     _, root, rid = setup(kind)
-    groups = [("hand", 58), ("algo", 126)] if kind == "ww" else [("gaia", 117), ("swebench", 31)]
+    groups = (
+        [("hand", 58), ("algo", 126)]
+        if kind == "ww"
+        else [("gaia", 117), ("swebench", 31)]
+    )
     out = []
     for sub, total in groups:
         valid = verified = failed = 0
@@ -158,7 +203,9 @@ def counts(kind):
                     bool(d.get("verified"))
                     and d.get("run_id") == rid
                     and d.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
         out.append(
             {
@@ -186,7 +233,9 @@ def prepare(kind):
         for c in cs
     ]
     engine.dump(BASE / (tag + "-input-audit.json"), audit)
-    repo = BASE / "author_sources/ww" if kind == "ww" else TRAIL_SOURCE.parents[1]
+    repo = (
+        BASE / "author_sources/ww" if kind == "ww" else TRAIL_SOURCE.parents[1]
+    )
     commit = subprocess.check_output(
         ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True
     ).strip()
@@ -217,16 +266,22 @@ def prepare(kind):
                 "4 bounded passes; all attempts retained",
             ],
             "indexing": (
-                "WW authors predict zero-based; converted +1 to existing one-based scoring "
-                "exactly once; ordered state_id sequence validated. Cached step fields sometimes "
-                "batch-local or absent; not used in authors plain dialogue rendering; original "
-                "summary text unchanged."
+                "WW authors predict zero-based; "
+                "converted +1 to existing one-based "
+                "scoring exactly once; ordered state_id "
+                "sequence validated. Cached step fields "
+                "sometimes batch-local or absent; not "
+                "used in authors plain dialogue "
+                "rendering; original summary text "
+                "unchanged."
             ),
             "source_url": "https://github.com/ag2ai/Agents_Failure_Attribution"
             if kind == "ww"
             else "https://github.com/patronus-ai/trail-benchmark",
             "cases": len(cs),
-            "input_audit_sha256": engine.sha(BASE / (tag + "-input-audit.json")),
+            "input_audit_sha256": engine.sha(
+                BASE / (tag + "-input-audit.json")
+            ),
         },
     )
     state(kind, "prepared", counts=counts(kind))
@@ -238,7 +293,9 @@ async def launch(kind):
     engine.REASONING_EFFORT = "low"
     engine.MAX_OUTPUT_TOKENS = 65536
     engine.STRUCTURED_OUTPUTS = False
-    key = engine.dotenv_values("/home/alina/Desktop/AutoJudge/.env")["OPENROUTER_API_KEY"]
+    key = engine.dotenv_values("/home/alina/Desktop/AutoJudge/.env")[
+        "OPENROUTER_API_KEY"
+    ]
     runner = engine.Runner(key, MODEL)
     cs = cases(kind)
 
@@ -248,7 +305,9 @@ async def launch(kind):
         if p.exists():
             previous = json.loads(p.read_text())
             if previous["status"] == "ok":
-                await runner.tracing.publish(path, previous, MODEL, retrospective=False)
+                await runner.tracing.publish(
+                    path, previous, MODEL, retrospective=False
+                )
                 return
             p.rename(path / f"result-previous-{time.time_ns()}.json")
         engine.dump(
@@ -280,7 +339,14 @@ async def launch(kind):
             r["reference"] = c["reference"]
         engine.dump(p, r)
         await runner.tracing.publish(path, r, MODEL, retrospective=False)
-        print(kind, c["subset"], c["trace_id"], r["status"], r.get("error", ""), flush=True)
+        print(
+            kind,
+            c["subset"],
+            c["trace_id"],
+            r["status"],
+            r.get("error", ""),
+            flush=True,
+        )
 
     pilot = cs[:2] + [next(c for c in cs if c["subset"] != cs[0]["subset"])]
     try:
@@ -289,9 +355,11 @@ async def launch(kind):
             for c in pilot:
                 await evaluate(c)
             if all(
-                json.loads((root / c["subset"] / c["trace_id"] / "result.json").read_text())[
-                    "status"
-                ]
+                json.loads(
+                    (
+                        root / c["subset"] / c["trace_id"] / "result.json"
+                    ).read_text()
+                )["status"]
                 == "ok"
                 for c in pilot
             ):
@@ -300,9 +368,17 @@ async def launch(kind):
             state(kind, "pilot_failed", counts=counts(kind))
             return
         for attempt in range(1, 5):
-            state(kind, "full_grid", attempt=attempt, pilot_valid=3, counts=counts(kind))
+            state(
+                kind,
+                "full_grid",
+                attempt=attempt,
+                pilot_valid=3,
+                counts=counts(kind),
+            )
             for start in range(0, len(cs), 4):
-                await asyncio.gather(*(evaluate(c) for c in cs[start : start + 4]))
+                await asyncio.gather(
+                    *(evaluate(c) for c in cs[start : start + 4])
+                )
             n = counts(kind)
             if all(x["valid"] == x["expected"] == x["verified"] for x in n):
                 state(kind, "complete", counts=n, sheet_sync="pending")

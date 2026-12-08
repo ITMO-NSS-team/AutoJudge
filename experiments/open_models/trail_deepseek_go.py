@@ -8,10 +8,13 @@ import statistics
 import time
 from pathlib import Path
 
+from autojudge.judge_eval.config import TransportSettings
+from autojudge.meta_agents.prompts import evaluation as evaluation_prompts
+from dotenv import dotenv_values
+
 import run as engine
 import trail_flash as trail
-from dotenv import dotenv_values
-from experiment_config import ExperimentConfig, TransportSettings
+from experiment_config import ExperimentConfig
 from run_accounting import identity
 
 BASE = engine.BASE
@@ -26,15 +29,23 @@ STATUS = BASE / (TAG + "-status.json")
 PROTOCOL = BASE / (TAG + "-protocol.json")
 
 
-DEFAULT_CONFIG = ExperimentConfig(BASE, TAG, 2, subsets=("gaia",), date=RUN_DATE)
+DEFAULT_CONFIG = ExperimentConfig(
+    BASE, TAG, 2, subsets=("gaia",), date=RUN_DATE
+)
 
 
 class TrailExperiment:
-    """One immutable run configuration and its runner; no imported module mutation."""
+    """One immutable run configuration and its runner; no imported module
+    mutation.
+    """
 
-    def __init__(self, config=DEFAULT_CONFIG, *, runner_class=trail.TrailRunner):
+    def __init__(
+        self, config=DEFAULT_CONFIG, *, runner_class=trail.TrailRunner
+    ):
         if config.subsets != ("gaia",):
-            raise ValueError("This TRAIL experiment is GAIA-only; SWE-bench is excluded")
+            raise ValueError(
+                "This TRAIL experiment is GAIA-only; SWE-bench is excluded"
+            )
         self.config = config
         self.runner_class = runner_class
         self.groups = tuple(g for g in trail.GROUPS if g[0] in config.subsets)
@@ -70,7 +81,9 @@ class TrailExperiment:
                         d.get("verified") is True
                         and d.get("run_id") == self.config.run_id
                         and d.get("fingerprint")
-                        == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                        == hashlib.sha256(
+                            json.dumps(r, sort_keys=True).encode()
+                        ).hexdigest()
                     )
             for p in (self.config.root / sub).glob("*/calls/*.json"):
                 r = json.loads(p.read_text())
@@ -91,7 +104,9 @@ class TrailExperiment:
                 "valid": sum(r["status"] == "ok" for r in rs),
                 "verified": verified,
                 "failed": sum(r["status"] != "ok" for r in rs),
-                "mean_successful_trace_seconds": statistics.mean(latencies) if latencies else None,
+                "mean_successful_trace_seconds": statistics.mean(latencies)
+                if latencies
+                else None,
                 "median_successful_trace_seconds": statistics.median(latencies)
                 if latencies
                 else None,
@@ -156,12 +171,16 @@ class TrailExperiment:
 
     async def launch(self):
         started = (
-            json.loads(self.config.status_path.read_text()).get("started", time.time())
+            json.loads(self.config.status_path.read_text()).get(
+                "started", time.time()
+            )
             if self.config.status_path.exists()
             else time.time()
         )
         cases = [
-            c for c in json.loads((trail.PREP / "audit.json").read_text()) if c["subset"] == "gaia"
+            c
+            for c in json.loads((trail.PREP / "audit.json").read_text())
+            if c["subset"] == "gaia"
         ]
         assert len(cases) == 117
         inputs = []
@@ -175,19 +194,32 @@ class TrailExperiment:
             assert all('"' + k + '":' not in text for k in trail.REMOVED)
             sid = s["step_by_step_summary"][0]["id"]
             original = trail.fetch(
-                c["subset"], c["trace_id"], {"table_name": "trail", "state_id": sid}
+                c["subset"],
+                c["trace_id"],
+                {"table_name": "trail", "state_id": sid},
             )
-            assert original.get("message") == "Success", (c["subset"], c["trace_id"])
+            assert original.get("message") == "Success", (
+                c["subset"],
+                c["trace_id"],
+            )
             assert (
                 trail.fetch(
-                    c["subset"], "not-this-trace", {"table_name": "trail", "state_id": sid}
+                    c["subset"],
+                    "not-this-trace",
+                    {"table_name": "trail", "state_id": sid},
                 ).get("content")
                 is None
             )
             inputs.append(
                 {
                     k: c[k]
-                    for k in ["subset", "trace_id", "summary_sha256", "raw_sha256", "summary_steps"]
+                    for k in [
+                        "subset",
+                        "trace_id",
+                        "summary_sha256",
+                        "raw_sha256",
+                        "summary_steps",
+                    ]
                 }
             )
         engine.dump(BASE / (self.config.tag + "-input-audit.json"), inputs)
@@ -209,15 +241,18 @@ class TrailExperiment:
                 "access": "frozen summary+PostgreSQL span retrieval",
                 "counts": {"gaia": 117},
                 "scope_amendment": (
-                    "GAIA only; SWE-bench excluded by user. Earlier per-trace condition retains a "
-                    "separate cancelled SWE pilot; no SWE scheduling here."
+                    "GAIA only; SWE-bench excluded by user. "
+                    "Earlier per-trace condition retains a "
+                    "separate cancelled SWE pilot; no SWE "
+                    "scheduling here."
                 ),
                 "trace_concurrency": 1,
                 "judge_concurrency": "parallel",
                 "request_concurrency": 4,
                 "pilot": (
-                    "3 GAIA, then forced DB smoke with LF server read-back; verified smoke reused on "
-                    "resume; full run only on success"
+                    "3 GAIA, then forced DB smoke with LF "
+                    "server read-back; verified smoke reused "
+                    "on resume; full run only on success"
                 ),
                 "trace_passes": 3,
                 "http_attempts": 3,
@@ -226,49 +261,78 @@ class TrailExperiment:
                 "aggregator_schema_attempts": 3,
                 "structured_pool_output": True,
                 "prompts": (
-                    "unchanged TRAIL TrailRunner from trail_flash.py; exhaustive supported errors, "
-                    "concise per error; no WW word cap"
+                    "unchanged TRAIL TrailRunner from "
+                    "trail_flash.py; exhaustive supported "
+                    "errors, concise per error; no WW word "
+                    "cap"
                 ),
                 "prompt_source_sha256": engine.sha(BASE / "trail_flash.py"),
-                "prompt_appendices_sha256": engine.sha(BASE / "experiment_prompts.py"),
+                "prompt_appendices_sha256": engine.sha(
+                    engine.ROOT
+                    / "src/autojudge/meta_agents/prompts/evaluation.py"
+                ),
                 "taxonomy_schema_sha256": engine.sha(
                     engine.self.config.root
-                    / "src/autojudge/meta_agents/prompts/output_schema_prompts/trail_bench.py"
+                    / (
+                        "src/autojudge/meta_agents/prompts/output_sche"
+                        "ma_prompts/trail_bench.py"
+                    )
                 ),
-                "input_audit_sha256": engine.sha(BASE / (self.config.tag + "-input-audit.json")),
-                "summaries": "existing frozen summaries, same inputs as prior GLM summary+DB run; generation excluded from cost/time",
+                "input_audit_sha256": engine.sha(
+                    BASE / (self.config.tag + "-input-audit.json")
+                ),
+                "summaries": (
+                    "existing frozen summaries, same inputs as "
+                    "prior GLM summary+DB run; generation "
+                    "excluded from cost/time"
+                ),
                 "timing": (
-                    "per-trace seconds pool+judges+aggregator+DB/schema retries; series wall "
-                    "includes LF/pauses; HTTP sum excludes queue/LF and overlaps parallel calls"
+                    "per-trace seconds "
+                    "pool+judges+aggregator+DB/schema "
+                    "retries; series wall includes "
+                    "LF/pauses; HTTP sum excludes queue/LF "
+                    "and overlaps parallel calls"
                 ),
                 "cost": (
-                    "API-equivalent usage.opencode.list_cost, not subscription payment; all retained "
+                    "API-equivalent "
+                    "usage.opencode.list_cost, not "
+                    "subscription payment; all retained "
                     "attempts; preflight separate"
                 ),
                 "scoring": (
-                    "TRAIL upstream scorer; taxonomy/locations strict; failed outputs empty; planned "
-                    "denominator location/joint; category F1 over observed with coverage; Pearson "
-                    "valid score pairs"
+                    "TRAIL upstream scorer; "
+                    "taxonomy/locations strict; failed "
+                    "outputs empty; planned denominator "
+                    "location/joint; category F1 over "
+                    "observed with coverage; Pearson valid "
+                    "score pairs"
                 ),
             },
         )
         runner = self.runner_class(
-            dotenv_values("/home/alina/.config/autojudge/provider-keys.env")["OPENCODE_API_KEY"],
+            dotenv_values("/home/alina/.config/autojudge/provider-keys.env")[
+                "OPENCODE_API_KEY"
+            ],
             self.config.model,
             config=self.config,
             settings=self.settings,
         )
         assert (
-            runner.endpoint == self.settings.endpoint and runner.api_model == "deepseek-v4.1-flash"
+            runner.endpoint == self.settings.endpoint
+            and runner.api_model == "deepseek-v4.1-flash"
         )
         assert runner.intermediate_judges == self.config.judges
 
         async def evaluate(c, phase):
             self.snapshot(
-                phase, started=started, current={"subset": c["subset"], "trace_id": c["trace_id"]}
+                phase,
+                started=started,
+                current={"subset": c["subset"], "trace_id": c["trace_id"]},
             )
             await runner.evaluate(c)
-            print(json.dumps(self.snapshot(phase, started=started)), flush=True)
+            print(
+                json.dumps(self.snapshot(phase, started=started)), flush=True
+            )
 
         pilot = cases[:3]
         try:
@@ -280,7 +344,12 @@ class TrailExperiment:
                     await evaluate(c, "pilot_three")
                 if all(
                     json.loads(
-                        (self.config.root / c["subset"] / c["trace_id"] / "result.json").read_text()
+                        (
+                            self.config.root
+                            / c["subset"]
+                            / c["trace_id"]
+                            / "result.json"
+                        ).read_text()
                     )["status"]
                     == "ok"
                     for c in pilot
@@ -291,27 +360,32 @@ class TrailExperiment:
                 return
             c = pilot[0]
             p = self.config.root / "_preflight" / "db-smoke"
-            summary = json.loads((trail.PREP / c["subset"] / (c["trace_id"] + ".json")).read_text())
+            summary = json.loads(
+                (
+                    trail.PREP / c["subset"] / (c["trace_id"] + ".json")
+                ).read_text()
+            )
             sid = summary["step_by_step_summary"][0]["id"]
             receipt = p / "langfuse-receipt.json"
             smoke_verified = (
                 receipt.exists()
                 and json.loads(receipt.read_text()).get("verified") is True
-                and json.loads(receipt.read_text()).get("run_id") == self.config.run_id
+                and json.loads(receipt.read_text()).get("run_id")
+                == self.config.run_id
             )
             if not smoke_verified:
                 await runner.agent(
                     p,
                     "db-smoke",
-                    (
-                        "You MUST call get_content_tool exactly once with the supplied state_id and "
-                        "table_name trail. After receiving it, reply OK."
-                    ),
+                    (evaluation_prompts.TRAIL_DB_SMOKE),
                     {"state_id": sid, "table_name": "trail"},
                     c["subset"],
                     c["trace_id"],
                 )
-                retrieved = [json.loads(f.read_text()) for f in (p / "retrieval").glob("*.json")]
+                retrieved = [
+                    json.loads(f.read_text())
+                    for f in (p / "retrieval").glob("*.json")
+                ]
                 if not retrieved or not any(
                     x["result"].get("message") == "Success" for x in retrieved
                 ):
@@ -324,19 +398,35 @@ class TrailExperiment:
                     "excluded_from_evaluation": True,
                 }
                 engine.dump(p / "result.json", smoke)
-                await runner.tracing.publish(p, smoke, self.config.model, retrospective=False)
+                await runner.tracing.publish(
+                    p, smoke, self.config.model, retrospective=False
+                )
             for attempt in range(1, 4):
                 for c in cases:
                     await evaluate(c, "running")
                 s = self.snapshot(
-                    "running", started=started, attempt=attempt, db_smoke_verified=True
+                    "running",
+                    started=started,
+                    attempt=attempt,
+                    db_smoke_verified=True,
                 )
-                if all(g["valid"] == g["verified"] == g["planned"] for g in s["counts"].values()):
-                    self.snapshot("complete", started=started, sheet_sync="pending")
+                if all(
+                    g["valid"] == g["verified"] == g["planned"]
+                    for g in s["counts"].values()
+                ):
+                    self.snapshot(
+                        "complete", started=started, sheet_sync="pending"
+                    )
                     return
-            self.snapshot("finished_with_errors", started=started, sheet_sync="pending")
+            self.snapshot(
+                "finished_with_errors", started=started, sheet_sync="pending"
+            )
         except Exception as e:
-            self.snapshot("blocked", started=started, error=type(e).__name__ + ": " + str(e))
+            self.snapshot(
+                "blocked",
+                started=started,
+                error=type(e).__name__ + ": " + str(e),
+            )
             raise
         finally:
             await runner.client.aclose()
@@ -359,14 +449,26 @@ class TrailExperiment:
             row[4] = self.config.model
             row[6] = "enabled"
             row[7] = self.config.judges
-            row[11] = "Завершён" if g["valid"] == g["verified"] == g["planned"] else s["phase"]
+            row[11] = (
+                "Завершён"
+                if g["valid"] == g["verified"] == g["planned"]
+                else s["phase"]
+            )
             row[18] = (
                 g["cost_api_equivalent_usd"]
                 if g["cost_api_equivalent_usd"] is not None
                 else "Нет usage для оценки"
             )
-            row[19] = row[18] / g["planned"] if isinstance(row[18], (int, float)) else row[18]
-            for ci, stage in [(22, "pool"), (23, "judges"), (24, "aggregator")]:
+            row[19] = (
+                row[18] / g["planned"]
+                if isinstance(row[18], (int, float))
+                else row[18]
+            )
+            for ci, stage in [
+                (22, "pool"),
+                (23, "judges"),
+                (24, "aggregator"),
+            ]:
                 row[ci] = g["cost_stage_api_equivalent_usd"].get(
                     stage, "Нет usage для оценки" if g["calls"] else "TBD"
                 )
@@ -377,7 +479,11 @@ class TrailExperiment:
                     g["calls"] > g["missing_cost_calls"]
                     or shared["calls"] > shared["missing_cost_calls"]
                 )
-                row[18] = gcost + shared["cost_api_equivalent_usd"] if known else "TBD"
+                row[18] = (
+                    gcost + shared["cost_api_equivalent_usd"]
+                    if known
+                    else "TBD"
+                )
                 row[19] = row[18] / g["planned"] if known else "TBD"
                 row[22] = (
                     shared["cost_api_equivalent_usd"]
@@ -391,8 +497,11 @@ class TrailExperiment:
                 row[20] = s["wall_seconds"] / 86400
                 row[28] += (
                     (
-                        " Shared pool cost/tokens/HTTP included ONCE; no pool generation per trace; "
-                        "successful trace latency excludes one-time construction. Shared missing cost="
+                        " Shared pool cost/tokens/HTTP included "
+                        "ONCE; no pool generation per trace; "
+                        "successful trace latency excludes "
+                        "one-time construction. Shared missing "
+                        "cost="
                     )
                     + str(shared["missing_cost_calls"])
                     + "."
@@ -401,11 +510,17 @@ class TrailExperiment:
                 " OpenCode Go Plus; DeepSeek; t0 reasoning enabled;"
                 + str(self.config.judges)
                 + (
-                    "+1 graph per trace; max65536. Cost≈USD from usage.opencode.list_cost, not "
-                    "subscription payment; summaries/preflight excluded. Pool mode="
+                    "+1 graph per trace; max65536. Cost≈USD "
+                    "from usage.opencode.list_cost, not "
+                    "subscription payment; "
+                    "summaries/preflight excluded. Pool mode="
                 )
                 + self.config.pool_mode
-                + ". Series wall and successful-trace mean/median in status; HTTP sum overlaps judges."
+                + (
+                    ". Series wall and successful-trace "
+                    "mean/median in status; HTTP sum overlaps "
+                    "judges."
+                )
             )
         return d
 
@@ -418,7 +533,12 @@ tracker = DEFAULT_EXPERIMENT.tracker
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["run", "status", "tracker"], default="run", nargs="?")
+    p.add_argument(
+        "action",
+        choices=["run", "status", "tracker"],
+        default="run",
+        nargs="?",
+    )
     a = p.parse_args()
     if a.action == "run":
         asyncio.run(launch())

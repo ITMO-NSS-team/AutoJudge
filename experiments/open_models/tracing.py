@@ -10,6 +10,7 @@ import time
 import httpx
 from dotenv import dotenv_values
 from langfuse import Langfuse
+
 from run_accounting import identity
 
 
@@ -28,17 +29,30 @@ def bounded(value, artifact):
 
 class VerifiedTracing:
     def __init__(self):
-        env = dotenv_values(os.getenv("WW_ENV_FILE", "/home/alina/Desktop/AutoJudge/.env"))
-        self.host = (os.getenv("LANGFUSE_HOST") or env.get("LANGFUSE_HOST", "")).rstrip("/")
-        self.public = os.getenv("LANGFUSE_PUBLIC_KEY") or env.get("LANGFUSE_PUBLIC_KEY")
-        self.secret = os.getenv("LANGFUSE_SECRET_KEY") or env.get("LANGFUSE_SECRET_KEY")
+        env = dotenv_values(
+            os.getenv("WW_ENV_FILE", "/home/alina/Desktop/AutoJudge/.env")
+        )
+        self.host = (
+            os.getenv("LANGFUSE_HOST") or env.get("LANGFUSE_HOST", "")
+        ).rstrip("/")
+        self.public = os.getenv("LANGFUSE_PUBLIC_KEY") or env.get(
+            "LANGFUSE_PUBLIC_KEY"
+        )
+        self.secret = os.getenv("LANGFUSE_SECRET_KEY") or env.get(
+            "LANGFUSE_SECRET_KEY"
+        )
         if not all([self.host, self.public, self.secret]):
             raise RuntimeError("Langfuse credentials required")
         self.client = Langfuse(
-            public_key=self.public, secret_key=self.secret, base_url=self.host, timeout=30
+            public_key=self.public,
+            secret_key=self.secret,
+            base_url=self.host,
+            timeout=30,
         )
         r = httpx.get(
-            self.host + "/api/public/projects", auth=(self.public, self.secret), timeout=30
+            self.host + "/api/public/projects",
+            auth=(self.public, self.secret),
+            timeout=30,
         )
         r.raise_for_status()
         self.project = r.json()["data"][0]
@@ -53,29 +67,39 @@ class VerifiedTracing:
                 except BlockingIOError:
                     await asyncio.sleep(0.1)
             try:
-                return await self._publish_locked(path, result, model, retrospective)
+                return await self._publish_locked(
+                    path, result, model, retrospective
+                )
             finally:
                 fcntl.flock(lock, fcntl.LOCK_UN)
 
     async def _publish_locked(self, path, result, model, retrospective=True):
         receipt = path / "langfuse-receipt.json"
-        fingerprint = hashlib.sha256(json.dumps(result, sort_keys=True).encode()).hexdigest()
+        fingerprint = hashlib.sha256(
+            json.dumps(result, sort_keys=True).encode()
+        ).hexdigest()
         run_id = identity(path.parent.parent)["run_id"]
         if receipt.exists():
             old = json.loads(receipt.read_text())
             if old.get("fingerprint") == fingerprint and old.get("verified"):
                 if old.get("run_id") == run_id:
                     return old
-                # Add a tag without re-exporting existing generations and duplicating cost.
+                # Add a tag without re-exporting existing generations and
+                # duplicating cost.
                 self.client._create_trace_tags_via_ingestion(
                     trace_id=old["trace_id"], tags=["icde", run_id]
                 )
                 await asyncio.to_thread(self.client.flush)
-                async with httpx.AsyncClient(auth=(self.public, self.secret), timeout=30) as c:
+                async with httpx.AsyncClient(
+                    auth=(self.public, self.secret), timeout=30
+                ) as c:
                     for _ in range(20):
-                        response = await c.get(self.host + "/api/public/traces/" + old["trace_id"])
-                        if response.status_code == 200 and run_id in response.json().get(
-                            "tags", []
+                        response = await c.get(
+                            self.host + "/api/public/traces/" + old["trace_id"]
+                        )
+                        if (
+                            response.status_code == 200
+                            and run_id in response.json().get("tags", [])
                         ):
                             old.update(
                                 run_id=run_id,
@@ -85,8 +109,12 @@ class VerifiedTracing:
                             receipt.write_text(json.dumps(old, indent=2))
                             return old
                         await asyncio.sleep(2)
-                raise RuntimeError("Langfuse tag read-back failed: " + old["trace_id"])
-        tid = hashlib.sha256((str(path.resolve()) + fingerprint).encode()).hexdigest()[:32]
+                raise RuntimeError(
+                    "Langfuse tag read-back failed: " + old["trace_id"]
+                )
+        tid = hashlib.sha256(
+            (str(path.resolve()) + fingerprint).encode()
+        ).hexdigest()[:32]
         count = 0
         expected_tools = len(list((path / "retrieval").glob("*.json")))
         with self.client.start_as_current_observation(
@@ -94,7 +122,8 @@ class VerifiedTracing:
                 "autojudge-pumpkin-evaluation"
                 if result.get("benchmark") == "PUMPKIN"
                 else "autojudge-trail-evaluation"
-                if "artifacts-trail-" in str(path) or result.get("benchmark") == "TRAIL"
+                if "artifacts-trail-" in str(path)
+                or result.get("benchmark") == "TRAIL"
                 else "autojudge-ww-evaluation"
             ),
             trace_context={"trace_id": tid},
@@ -106,7 +135,9 @@ class VerifiedTracing:
                 "model": model,
             },
         ):
-            self.client.set_current_trace_io(input={"artifact_path": str(path)}, output=result)
+            self.client.set_current_trace_io(
+                input={"artifact_path": str(path)}, output=result
+            )
             for file in sorted((path / "calls").glob("*.json")):
                 try:
                     record = json.loads(file.read_text())
@@ -115,10 +146,14 @@ class VerifiedTracing:
                 usage = record.get("response", {}).get("usage", {})
                 kwargs = {
                     "input": bounded(record.get("request"), file),
-                    "output": bounded(record.get("response", record.get("error")), file),
+                    "output": bounded(
+                        record.get("response", record.get("error")), file
+                    ),
                     "model": record.get("request", {}).get("model", model),
                     "model_parameters": {
-                        "temperature": record.get("request", {}).get("temperature", 0)
+                        "temperature": record.get("request", {}).get(
+                            "temperature", 0
+                        )
                     },
                     "metadata": {
                         "artifact": str(file),
@@ -138,7 +173,9 @@ class VerifiedTracing:
                 if usage.get("cost") is not None:
                     kwargs["cost_details"] = {"total": usage["cost"]}
                 with self.client.start_as_current_observation(
-                    name=record.get("stage", "request"), as_type="generation", **kwargs
+                    name=record.get("stage", "request"),
+                    as_type="generation",
+                    **kwargs,
                 ):
                     pass
                 count += 1
@@ -151,19 +188,28 @@ class VerifiedTracing:
                     output=bounded(data.get("result"), file),
                 ):
                     pass
-        self.client._create_trace_tags_via_ingestion(trace_id=tid, tags=["icde", run_id])
+        self.client._create_trace_tags_via_ingestion(
+            trace_id=tid, tags=["icde", run_id]
+        )
         await asyncio.to_thread(self.client.flush)
-        async with httpx.AsyncClient(auth=(self.public, self.secret), timeout=30) as c:
+        async with httpx.AsyncClient(
+            auth=(self.public, self.secret), timeout=30
+        ) as c:
             for attempt in range(20):
                 r = await c.get(self.host + "/api/public/traces/" + tid)
                 if r.status_code == 200:
                     data = r.json()
                     generations = [
-                        x for x in data.get("observations", []) if x.get("type") == "GENERATION"
+                        x
+                        for x in data.get("observations", [])
+                        if x.get("type") == "GENERATION"
                     ]
                     if (
                         len(generations) >= count
-                        and sum(x.get("type") == "TOOL" for x in data.get("observations", []))
+                        and sum(
+                            x.get("type") == "TOOL"
+                            for x in data.get("observations", [])
+                        )
                         >= expected_tools
                         and data.get("output") == result
                         and run_id in data.get("tags", [])
@@ -173,7 +219,11 @@ class VerifiedTracing:
                             "tags": data.get("tags", []),
                             "verified": True,
                             "trace_id": tid,
-                            "url": self.host + "/project/" + self.project["id"] + "/traces/" + tid,
+                            "url": self.host
+                            + "/project/"
+                            + self.project["id"]
+                            + "/traces/"
+                            + tid,
                             "project_id": self.project["id"],
                             "project_name": self.project["name"],
                             "fingerprint": fingerprint,

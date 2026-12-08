@@ -1,4 +1,6 @@
-"""Classify confirmed native input-limit errors, verify tracing, never call an LLM."""
+"""Classify confirmed native input-limit errors, verify tracing, never
+call an LLM.
+"""
 
 import asyncio
 import json
@@ -12,7 +14,9 @@ from tracing import VerifiedTracing
 async def sweep(tracing):
     for kind in ["ww", "trail", "pumpkin"]:
         for method in ["authors", "autojudge"]:
-            tag, root, rid = p.setup(method) if kind == "pumpkin" else f.setup(kind, method)
+            tag, root, rid = (
+                p.setup(method) if kind == "pumpkin" else f.setup(kind, method)
+            )
             for file in root.glob("**/result.json"):
                 try:
                     r = json.loads(file.read_text())
@@ -30,7 +34,11 @@ async def sweep(tracing):
                         d.get("endpoint", "").startswith("https://api.z.ai/")
                         and d.get("status") in [400, 413]
                         and re.search(
-                            r"prompt exceeds max length|context.{0,30}(length|limit|window)|input size exceeds",
+                            (
+                                "prompt exceeds max "
+                                "length|context.{0,30}(length|limit|window)|in"
+                                "put size exceeds"
+                            ),
                             json.dumps(d.get("response", {})),
                             re.I,
                         )
@@ -41,12 +49,15 @@ async def sweep(tracing):
                         permanent_context_limit=True,
                         context_error_artifacts=rejected,
                         input_limit_note=(
-                            "Confirmed native Z.ai input-limit rejection; exact numeric limit unknown; no "
-                            "truncation; denominator retained"
+                            "Confirmed native Z.ai input-limit "
+                            "rejection; exact numeric limit unknown; "
+                            "no truncation; denominator retained"
                         ),
                     )
                     f.engine.dump(file, r)
-                    receipt = await tracing.publish(file.parent, r, f.MODEL, retrospective=False)
+                    receipt = await tracing.publish(
+                        file.parent, r, f.MODEL, retrospective=False
+                    )
                     print(
                         tag,
                         file.parent.name,
@@ -62,7 +73,12 @@ async def main():
         try:
             await sweep(tracing)
         except Exception as e:
-            print("reconciliation warning", type(e).__name__, str(e)[:200], flush=True)
+            print(
+                "reconciliation warning",
+                type(e).__name__,
+                str(e)[:200],
+                flush=True,
+            )
         status_file = f.BASE / "zai-monitor-status.json"
         if status_file.exists():
             try:

@@ -18,7 +18,11 @@ CONFIG = [
     ("artifacts", "deepseek__deepseek-v4.1-flash", 3),
     ("artifacts", "deepseek__deepseek-v4.1-flash", 4),
     ("artifacts", "deepseek__deepseek-v4.1-flash", 5),
-    ("artifacts-deepseek-go-latency-20261204", "deepseek__deepseek-v4.1-flash", 2),
+    (
+        "artifacts-deepseek-go-latency-20261204",
+        "deepseek__deepseek-v4.1-flash",
+        2,
+    ),
 ]
 rows = []
 for artifact, model, n in CONFIG:
@@ -74,5 +78,7 @@ for artifact, model, n in CONFIG:
             "source": str(root),
         }
     )
-(BASE / "joint-api-time.json").write_text(json.dumps(rows, ensure_ascii=False, indent=2))
+(BASE / "joint-api-time.json").write_text(
+    json.dumps(rows, ensure_ascii=False, indent=2)
+)
 print(json.dumps(rows, ensure_ascii=False))

@@ -1,4 +1,6 @@
-"""Pumpkin full-trace comparison on Z.ai: configured6-rubric ensemble vs AutoJudge2+1."""
+"""Pumpkin full-trace comparison on Z.ai: configured6-rubric ensemble
+vs AutoJudge2+1.
+"""
 
 import argparse
 import ast
@@ -8,12 +10,14 @@ import hashlib
 import json
 import os
 import re
-import runpy
 import subprocess
 import sys
 import time
 import types
 from pathlib import Path
+
+from autojudge.meta_agents.prompts import evaluation as evaluation_prompts
+from autojudge.meta_agents.prompts.output_schema_prompts import pumpkin_bench
 
 import full_trace_comparison as full
 from run_accounting import identity
@@ -28,7 +32,9 @@ METRICS = {
     "MAS_COMPLEXITY": "MAS_COMPLEXITY_PROMPT_BASE_TEMPLATE",
     "MAS_TASK_COMPLETION": "MAS_TASK_COMPLETION_PROMPT",
     "MAS_API_ISSUES": "MAS_API_ISSUES_PROMPT_BASE_TEMPLATE",
-    "MAS_ENVIRONMENT_SETUP_ERRORS": "MAS_ENVIRONMENT_SETUP_ERRORS_PROMPT_BASE_TEMPLATE",
+    "MAS_ENVIRONMENT_SETUP_ERRORS": (
+        "MAS_ENVIRONMENT_SETUP_ERRORS_PROMPT_BASE_TEMPLATE"
+    ),
     "TOOL_PERFORMANCE": "TOOL_PERFORMANCE_PROMPT_BASE_TEMPLATE",
 }
 
@@ -40,7 +46,11 @@ def load_prompts():
         "ghost_local_annotation_6metrics_large.yaml",
     ]:
         selected = set(
-            re.findall(r"^\s+-\s+(\w+)\s*$", (SOURCE / "configs" / name).read_text(), re.M)
+            re.findall(
+                r"^\s+-\s+(\w+)\s*$",
+                (SOURCE / "configs" / name).read_text(),
+                re.M,
+            )
         ) - {"mas_summarizer"}
         assert selected == expected, "Source6-metric config changed: " + name
     ns = {}
@@ -59,12 +69,8 @@ def load_prompts():
 
 
 P = load_prompts()
-RUBRIC = runpy.run_path(
-    str(
-        full.engine.ROOT
-        / "src/autojudge/meta_agents/prompts/output_schema_prompts/pumpkin_bench.py"
-    )
-)
+BASELINE_AGGREGATOR = "MAS_SUMMARIZER_PROMPT_BASE_TEMPLATE_BIN"
+RUBRIC = vars(pumpkin_bench)
 
 
 def setup(method):
@@ -80,7 +86,9 @@ def setup(method):
 
 
 def pack(x):
-    return json.dumps(x, ensure_ascii=False, separators=(",", ":"), default=str)
+    return json.dumps(
+        x, ensure_ascii=False, separators=(",", ":"), default=str
+    )
 
 
 def prepare():
@@ -114,7 +122,10 @@ def prepare():
 
     def obj(d):
         return types.SimpleNamespace(
-            **{re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower(): v for k, v in d.items()}
+            **{
+                re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower(): v
+                for k, v in d.items()
+            }
         )
 
     for task in index["tasks"]:
@@ -175,7 +186,9 @@ def prepare():
                 "run_id": rid,
                 "benchmark": "PUMPKIN",
                 "provider": "Z.ai Coding Plan subscription",
-                "endpoint": "https://api.z.ai/api/coding/paas/v4/chat/completions",
+                "endpoint": (
+                    "https://api.z.ai/api/coding/paas/v4/chat/completions"
+                ),
                 "api_model": "glm-5.3-flash",
                 "temperature": 0,
                 "reasoning": "low; thinking enabled",
@@ -187,17 +200,28 @@ def prepare():
                 "pool": "fixed6 configured rubric ensemble"
                 if method == "authors"
                 else "per-trace generated",
-                "input": "full sanitized raw trace + lossless source-derived EvaluationInput; no summaries, no tools",
+                "input": (
+                    "full sanitized raw trace + lossless "
+                    "source-derived EvaluationInput; no "
+                    "summaries, no tools"
+                ),
                 "same_inputs": True,
                 "label_source": index["label_source"],
                 "label_rule": index["label_rule"],
-                "split_counts": dict(collections.Counter(c["subset"] for c in audit)),
+                "split_counts": dict(
+                    collections.Counter(c["subset"] for c in audit)
+                ),
                 "input_audit_sha256": full.engine.sha(PREP / "audit.json"),
                 "source_repo": "https://github.com/conspol/pumpkin",
                 "source_commit": commit,
                 "source_prompt_hashes": {
                     n: full.engine.sha(SOURCE / "src/maseval/prompts" / n)
-                    for n in ["all_prompts_v2.py", "individual.py", "mas.py", "special.py"]
+                    for n in [
+                        "all_prompts_v2.py",
+                        "individual.py",
+                        "mas.py",
+                        "special.py",
+                    ]
                 },
                 "source_configs": {
                     n: full.engine.sha(SOURCE / "configs" / n)
@@ -207,15 +231,22 @@ def prepare():
                     ]
                 },
                 "baseline_metrics": METRICS,
-                "baseline_aggregator": "MAS_SUMMARIZER_PROMPT_BASE_TEMPLATE_BIN",
+                "baseline_aggregator": BASELINE_AGGREGATOR,
                 "baseline_adaptation": (
-                    "Pinned current authors6-config prompts; standalone transport, full common input "
-                    "includes raw trace and original normalizer EvaluationInput. Composition pinned "
-                    "from ghost_local_annotation_6metrics_small/large.yaml. Not a byte-identical "
-                    "Maseval runtime replay."
+                    "Pinned current authors6-config prompts; "
+                    "standalone transport, full common input "
+                    "includes raw trace and original "
+                    "normalizer EvaluationInput. Composition "
+                    "pinned from "
+                    "ghost_local_annotation_6metrics_small/la"
+                    "rge.yaml. Not a byte-identical Maseval "
+                    "runtime replay."
                 ),
                 "empty_state_traces": parse_empty,
-                "cost": "subscription allocation unknown; no summarization; retained retries included",
+                "cost": (
+                    "subscription allocation unknown; no "
+                    "summarization; retained retries included"
+                ),
             },
         )
         state(method, "prepared")
@@ -252,10 +283,18 @@ def counts(method):
                     d.get("verified") is True
                     and d.get("run_id") == rid
                     and d.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
         out.append(
-            {"subset": sub, "expected": total, "valid": ok, "failed": failed, "verified": verified}
+            {
+                "subset": sub,
+                "expected": total,
+                "valid": ok,
+                "failed": failed,
+                "verified": verified,
+            }
         )
     return out
 
@@ -264,7 +303,13 @@ def state(method, phase, **kw):
     tag, _, rid = setup(method)
     full.engine.dump(
         BASE / (tag + "-status.json"),
-        {"phase": phase, "run_id": rid, "method": method, "time": time.time(), **kw},
+        {
+            "phase": phase,
+            "run_id": rid,
+            "method": method,
+            "time": time.time(),
+            **kw,
+        },
     )
 
 
@@ -322,7 +367,9 @@ async def evaluate(runner, method, c):
                 if isinstance(scores, dict):
                     scores = [scores]
                 if not isinstance(scores, list):
-                    raise ValueError("Metric scores must be a list/object: " + name)
+                    raise ValueError(
+                        "Metric scores must be a list/object: " + name
+                    )
                 converted = []
                 for score in scores:
                     if (
@@ -335,7 +382,10 @@ async def evaluate(runner, method, c):
                         {
                             "item_id": score.get(
                                 "item_id",
-                                score.get("state_id", score.get("policy_id", "overall_score")),
+                                score.get(
+                                    "state_id",
+                                    score.get("policy_id", "overall_score"),
+                                ),
                             ),
                             "score": score["score"],
                             "justification": score["justification"],
@@ -348,11 +398,21 @@ async def evaluate(runner, method, c):
                 path,
                 "aggregator",
                 [
-                    {"role": "system", "content": P["MAS_SUMMARIZER_PROMPT_BASE_TEMPLATE_BIN"]},
+                    {
+                        "role": "system",
+                        "content": P[
+                            "MAS_SUMMARIZER_PROMPT_BASE_TEMPLATE_BIN"
+                        ],
+                    },
                     {
                         "role": "user",
                         "content": pack(
-                            {**findings, "mas_answer": payload["raw_trace"].get("mas_response", "")}
+                            {
+                                **findings,
+                                "mas_answer": payload["raw_trace"].get(
+                                    "mas_response", ""
+                                ),
+                            }
                         ),
                     },
                 ],
@@ -360,18 +420,18 @@ async def evaluate(runner, method, c):
             )
             final = binary(full.engine.parse(m["content"]))
         else:
-            prompt = full.engine.P["DEFAULT_POOL_INSTRUCT_EXTENDED_no_db_tool"].substitute(
+            prompt = full.engine.P[
+                "DEFAULT_POOL_INSTRUCT_EXTENDED_no_db_tool"
+            ].substitute(
                 taxonomy=RUBRIC["taxonomy"],
                 judge_output_format=RUBRIC["output_schema"],
                 examples=full.engine.P["examples_no_tools"],
-            ) + (
-                "\nGenerate exactly 2 intermediate judges PLUS one FINAL_AGGREGATOR with unique "
-                'names. Return object {"judges":[...]}; mcp_tools=[] for all. All evidence is in '
-                "the full trace; no tools."
-            )
+            ) + (evaluation_prompts.PUMPKIN_POOL_REQUIREMENT)
             for _ in range(3):
                 pool = full.engine.parse(
-                    await runner.agent(path, "pool", prompt, payload, "pumpkin")
+                    await runner.agent(
+                        path, "pool", prompt, payload, "pumpkin"
+                    )
                 )
                 pool = pool["judges"] if isinstance(pool, dict) else pool
                 mids = [j for j in pool if j["name"] != "FINAL_AGGREGATOR"]
@@ -383,21 +443,31 @@ async def evaluate(runner, method, c):
                     and all(not j.get("mcp_tools") for j in pool)
                 ):
                     break
-                full.engine.dump(path / f"invalid-pool-{time.time_ns()}.json", pool)
-                prompt += (
-                    " CORRECTION: exactly2 judges plus1 FINAL_AGGREGATOR; unique names, no tools."
+                full.engine.dump(
+                    path / (f"invalid-pool-{time.time_ns()}.json"), pool
                 )
+                prompt += evaluation_prompts.PUMPKIN_POOL_CORRECTION
             else:
                 raise ValueError("Invalid generated pool")
             full.engine.dump(path / "pool.json", pool)
             out = await asyncio.gather(
                 *(
-                    runner.agent(path, f"judge-{i}", j["instructions"], payload, "pumpkin")
+                    runner.agent(
+                        path,
+                        (f"judge-{i}"),
+                        j["instructions"],
+                        payload,
+                        "pumpkin",
+                    )
                     for i, j in enumerate(mids)
                 )
             )
             findings = [
-                {"node_name": j["name"], "node_role": j["instructions"], "output": o}
+                {
+                    "node_name": j["name"],
+                    "node_role": j["instructions"],
+                    "output": o,
+                }
                 for j, o in zip(mids, out)
             ]
             full.engine.dump(path / "findings.json", findings)
@@ -406,7 +476,9 @@ async def evaluate(runner, method, c):
                     await runner.agent(
                         path,
                         "aggregator",
-                        aggs[0]["instructions"] + "\n" + RUBRIC["output_schema"],
+                        aggs[0]["instructions"]
+                        + "\n"
+                        + RUBRIC["output_schema"],
                         {**payload, "parent_nodes": findings},
                         "pumpkin",
                     )
@@ -427,7 +499,14 @@ async def evaluate(runner, method, c):
     )
     full.engine.dump(rp, r)
     await runner.tracing.publish(path, r, MODEL, retrospective=False)
-    print(method, c["subset"], c["trace_id"], r["status"], r.get("error", ""), flush=True)
+    print(
+        method,
+        c["subset"],
+        c["trace_id"],
+        r["status"],
+        r.get("error", ""),
+        flush=True,
+    )
 
 
 async def launch(method):
@@ -441,7 +520,9 @@ async def launch(method):
         WW_REQUEST_CONCURRENCY="1",
     )
     runner = full.FullRunner(
-        full.engine.dotenv_values("/home/alina/.config/autojudge/provider-keys.env")["ZAI_API_KEY"],
+        full.engine.dotenv_values(
+            ("/home/alina/.config/autojudge/provider-keys.env")
+        )["ZAI_API_KEY"],
         MODEL,
     )
     cs = cases()
@@ -455,9 +536,11 @@ async def launch(method):
                 await evaluate(runner, method, c)
             _, root, _ = setup(method)
             if all(
-                json.loads((root / c["subset"] / c["trace_id"] / "result.json").read_text())[
-                    "status"
-                ]
+                json.loads(
+                    (
+                        root / c["subset"] / c["trace_id"] / "result.json"
+                    ).read_text()
+                )["status"]
                 == "ok"
                 for c in pilot
             ):
@@ -466,7 +549,13 @@ async def launch(method):
             state(method, "pilot_failed", counts=counts(method))
             return
         for attempt in range(1, 5):
-            state(method, "full_grid", attempt=attempt, pilot_valid=3, counts=counts(method))
+            state(
+                method,
+                "full_grid",
+                attempt=attempt,
+                pilot_valid=3,
+                counts=counts(method),
+            )
             for c in cs:
                 await evaluate(runner, method, c)
             n = counts(method)
@@ -475,7 +564,12 @@ async def launch(method):
                 return
         state(method, "needs_inspection", counts=counts(method))
     except Exception as e:
-        state(method, "runtime_or_tracing_failure", error=str(e), counts=counts(method))
+        state(
+            method,
+            "runtime_or_tracing_failure",
+            error=str(e),
+            counts=counts(method),
+        )
         raise
     finally:
         await runner.client.aclose()

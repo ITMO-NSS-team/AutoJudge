@@ -1,4 +1,4 @@
-"""WW agent identity normalization, independent of labels and model/provider."""
+"WW agent identity normalization, independent of labels and model/provider."
 
 import re
 import unicodedata
@@ -6,7 +6,11 @@ import unicodedata
 SCORING_VERSION = "ww-agent-normalized-v1"
 # These are message-role qualifiers, not alternative blame assignments.
 _ROLE_SUFFIX = re.compile(
-    r"\s*\((?:thought|analysis|termination[\s_-]+condition|final[\s_-]+answer|action|(?:->|→)\s*[\w -]+)\)\s*$",
+    (
+        "\\s*\\((?:thought|analysis|termination[\\s_-]+co"
+        "ndition|final[\\s_-]+answer|action|(?:->|→)\\s*"
+        "[\\w -]+)\\)\\s*$"
+    ),
     re.I,
 )
 
@@ -17,7 +21,8 @@ def canonical_agent(value):
     text = unicodedata.normalize("NFKC", value).strip()
     text = text.strip("`\"' ").replace("**", "").strip()
     text = _ROLE_SUFFIX.sub("", text).strip()
-    # Only spelling/formatting: no fuzzy matching, synonyms or expert suffix removal.
+    # Only spelling/formatting: no fuzzy matching, synonyms or expert suffix
+    # removal.
     if not text or not re.fullmatch(r"[\w\s-]+", text):
         return None
     return re.sub(r"[\s_-]+", "", text).casefold()

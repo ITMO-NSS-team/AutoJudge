@@ -54,7 +54,7 @@ def test_stream_retries_empty_content_and_preserves_usage(tmp_path):
 
 def test_runner_settings_do_not_leak_between_conditions(tmp_path, monkeypatch):
     """Two live runners keep separate provider/limits despite legacy global changes."""
-    from experiment_config import TransportSettings
+    from autojudge.judge_eval.config import TransportSettings
 
     bodies = []
 
@@ -102,7 +102,7 @@ def test_ww_prompt_appendices_preserve_the_recorded_experiment():
     """The refactor must not silently change the brevity amendment of existing runs."""
     import hashlib
 
-    from experiment_prompts import ww_brevity
+    from autojudge.meta_agents.prompts.evaluation import ww_brevity
 
     recorded = {
         "pool": "a590decab0b0950493796cf7e2df4104a814b15725634f02b17f1eb9792edf21",
@@ -115,7 +115,8 @@ def test_ww_prompt_appendices_preserve_the_recorded_experiment():
 
 def test_shared_conversation_uses_benchmark_retrieval_and_prompt(tmp_path, monkeypatch):
     import trail_flash as trail
-    from experiment_prompts import trail_brevity, ww_brevity
+
+    from autojudge.meta_agents.prompts.evaluation import trail_brevity, ww_brevity
 
     for runner_class, target, suffix in [
         (module.Runner, module, ww_brevity),

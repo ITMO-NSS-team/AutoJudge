@@ -44,7 +44,12 @@ HEADERS += COST_HEADERS
 def snapshot(n):
     tag = f"glm53-flash-low-judges-{n}"
     model = "z-ai/glm-5.3-flash"
-    root = BASE / ("artifacts-" + tag) / model.replace("/", "__") / f"judges-{n}"
+    root = (
+        BASE
+        / ("artifacts-" + tag)
+        / model.replace("/", "__")
+        / (f"judges-{n}")
+    )
     status = json.loads((BASE / (tag + "-status.json")).read_text())
     metrics = []
     joint = []
@@ -69,24 +74,37 @@ def snapshot(n):
                 verified += (
                     info.get("verified") is True
                     and info.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
         size = len(rs)
         coverage.append(size)
         metrics.extend(
             [
-                sum(agent_matches(r["prediction"]["agent"], r["reference"]["agent"]) for r in rs)
+                sum(
+                    agent_matches(
+                        r["prediction"]["agent"], r["reference"]["agent"]
+                    )
+                    for r in rs
+                )
                 / total
                 if size
                 else "TBD",
-                sum(r["prediction"]["step"] == r["reference"]["step"] for r in rs) / total
+                sum(
+                    r["prediction"]["step"] == r["reference"]["step"]
+                    for r in rs
+                )
+                / total
                 if size
                 else "TBD",
             ]
         )
         joint.append(
             sum(
-                agent_matches(r["prediction"]["agent"], r["reference"]["agent"])
+                agent_matches(
+                    r["prediction"]["agent"], r["reference"]["agent"]
+                )
                 and r["prediction"]["step"] == r["reference"]["step"]
                 for r in rs
             )
@@ -122,7 +140,22 @@ def snapshot(n):
         and verified == 184
         and tagged == 184
     )
-    note = f"{'Завершён' if complete else status['phase']}; Hand{coverage[0]}/58 Algo{coverage[1]}/126; verified LF={verified}; verified ICDE tags={tagged}; reasoning low; t=0; max_tokens65536; retries учтены; без summaries; missing cost={unknown}. Time=wall; HTTP time=Σ HTTP seconds, не latency."
+    note = (
+        f"{('Завершён' if complete else status['phase'])}"
+        "; Hand"
+        f"{coverage[0]}"
+        "/58 Algo"
+        f"{coverage[1]}"
+        "/126; verified LF="
+        f"{verified}"
+        "; verified ICDE tags="
+        f"{tagged}"
+        "; reasoning low; t=0; max_tokens65536; "
+        "retries учтены; без summaries; missing cost="
+        f"{unknown}"
+        ". Time=wall; HTTP time=Σ HTTP seconds, не "
+        "latency."
+    )
     run_id = identity(root)["run_id"]
     row = [
         "Who&When Hand + Algo",
@@ -138,7 +171,9 @@ def snapshot(n):
         *metrics,
         cost,
         cost / 184,
-        (max(ends) - min(starts)) / 86400 if complete and starts else "В работе",
+        (max(ends) - min(starts)) / 86400
+        if complete and starts
+        else "В работе",
         note,
         inp,
         out,
@@ -163,14 +198,23 @@ def snapshot(n):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "action", choices=["snapshot", "heartbeat", "synced", "failed", "blocked", "timeout"]
+        "action",
+        choices=[
+            "snapshot",
+            "heartbeat",
+            "synced",
+            "failed",
+            "blocked",
+            "timeout",
+        ],
     )
     ap.add_argument("--n", type=int, choices=[3, 4, 5])
     a = ap.parse_args()
     if a.action == "snapshot":
         print(
             json.dumps(
-                {"headers": HEADERS, "runs": [snapshot(n) for n in [3, 4, 5]]}, ensure_ascii=False
+                {"headers": HEADERS, "runs": [snapshot(n) for n in [3, 4, 5]]},
+                ensure_ascii=False,
             )
         )
     else:
@@ -183,8 +227,12 @@ if __name__ == "__main__":
         if a.action == "synced":
             d["synced"] = sorted(set(d["synced"] + [a.n]))
         if a.action == "failed":
-            d["reported_failures"] = sorted(set(d["reported_failures"] + [a.n]))
-        d["phase"] = "complete" if len(d["synced"]) == 3 else "watching_completion"
+            d["reported_failures"] = sorted(
+                set(d["reported_failures"] + [a.n])
+            )
+        d["phase"] = (
+            "complete" if len(d["synced"]) == 3 else "watching_completion"
+        )
         if a.action in ["blocked", "timeout"]:
             d["phase"] = a.action
         SYNC.write_text(json.dumps(d, indent=2))

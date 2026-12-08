@@ -1,4 +1,4 @@
-"""Pinned WW authors All-at-Once, Qwen/OpenRouter, paired raw/summary inputs."""
+"Pinned WW authors All-at-Once, Qwen/OpenRouter, paired raw/summary inputs."
 
 import argparse
 import asyncio
@@ -8,9 +8,10 @@ import os
 import subprocess
 import time
 
-import author_baselines as authors
 import httpx
 import pandas as pd
+
+import author_baselines as authors
 import run as engine
 from run_accounting import identity
 from ww_scoring import agent_matches, field_matches
@@ -29,16 +30,24 @@ def cases(mode):
     if mode == "summary":
         return authors.cases("ww")
     out = []
-    for subset, f in [("hand", "Hand-Crafted.parquet"), ("algo", "Algorithm-Generated.parquet")]:
+    for subset, f in [
+        ("hand", "Hand-Crafted.parquet"),
+        ("algo", "Algorithm-Generated.parquet"),
+    ]:
         for _, row in pd.read_parquet(BASE / "data" / f).iterrows():
             tid = str(row["question_ID"])
             speaker = "role" if subset == "hand" else "name"
             history = row["history"].tolist()
-            # Exact original author rendering of every raw content field, without cleaning,
-            # truncation, summarization or step selection. Reference/answer never supplied.
+            # Exact original author rendering of every raw content field,
+            # without cleaning,
+            # truncation, summarization or step selection. Reference/answer
+            # never supplied.
             rendered = {
                 "steps": [
-                    {"agent": e.get(speaker, "Unknown Agent"), "summary": e.get("content", "")}
+                    {
+                        "agent": e.get(speaker, "Unknown Agent"),
+                        "summary": e.get("content", ""),
+                    }
                     for e in history
                 ]
             }
@@ -53,7 +62,9 @@ def cases(mode):
                         "step": int(row["mistake_step"]) + 1,
                     },
                     "raw_history_sha256": hashlib.sha256(
-                        json.dumps(history, ensure_ascii=False, default=str).encode()
+                        json.dumps(
+                            history, ensure_ascii=False, default=str
+                        ).encode()
                     ).hexdigest(),
                 }
             )
@@ -64,7 +75,8 @@ def parse_verdict(text):
     try:
         return authors.parse_output("ww", text)
     except ValueError:
-        # Presentation-only amendment: strip Markdown bold delimiters, retain values.
+        # Presentation-only amendment: strip Markdown bold delimiters, retain
+        # values.
         return authors.parse_output("ww", text.replace("**", ""))
 
 
@@ -73,9 +85,13 @@ def status(mode, phase, started, **extra):
     groups = []
     calls = []
     for subset, n in [("hand", 58), ("algo", 126)]:
-        rs = [json.loads(p.read_text()) for p in (root / subset).glob("*/result.json")]
+        rs = [
+            json.loads(p.read_text())
+            for p in (root / subset).glob("*/result.json")
+        ]
         receipts = [
-            json.loads(p.read_text()) for p in (root / subset).glob("*/langfuse-receipt.json")
+            json.loads(p.read_text())
+            for p in (root / subset).glob("*/langfuse-receipt.json")
         ]
         good = [r for r in rs if r["status"] == "ok"]
         groups.append(
@@ -85,16 +101,22 @@ def status(mode, phase, started, **extra):
                 "observed": len(rs),
                 "valid": len(good),
                 "verified": sum(
-                    r.get("verified", False) and r.get("run_id") == rid for r in receipts
+                    r.get("verified", False) and r.get("run_id") == rid
+                    for r in receipts
                 ),
                 "agent_correct": sum(
-                    agent_matches(r["prediction"]["agent"], r["reference"]["agent"]) for r in good
+                    agent_matches(
+                        r["prediction"]["agent"], r["reference"]["agent"]
+                    )
+                    for r in good
                 ),
                 "step_correct": sum(
-                    r["prediction"]["step"] == r["reference"]["step"] for r in good
+                    r["prediction"]["step"] == r["reference"]["step"]
+                    for r in good
                 ),
                 "joint_correct": sum(
-                    all(field_matches(r, k) for k in ["agent", "step"]) for r in good
+                    all(field_matches(r, k) for k in ["agent", "step"])
+                    for r in good
                 ),
             }
         )
@@ -132,7 +154,9 @@ async def launch(mode):
     engine.NO_REASONING = False
     engine.MAX_OUTPUT_TOKENS = 65536
     engine.STRUCTURED_OUTPUTS = False
-    metadata = httpx.get("https://openrouter.ai/api/v1/models", timeout=40).json()["data"]
+    metadata = httpx.get(
+        "https://openrouter.ai/api/v1/models", timeout=40
+    ).json()["data"]
     model = next(m for m in metadata if m["id"] == MODEL)
     engine.dump(
         BASE / (tag + "-protocol.json"),
@@ -149,24 +173,49 @@ async def launch(mode):
             "aggregator_count": 0,
             "pool": "none",
             "access": mode + " only; no DB/tools",
-            "raw_input": "all raw history content in original authors dialogue rendering, no truncation/cleaning"
+            "raw_input": (
+                "all raw history content in original authors "
+                "dialogue rendering, no truncation/cleaning"
+            )
             if mode == "raw"
             else "frozen shared summaries, no regeneration",
-            "method": "WW authors All-at-Once; original prompt and parser; answer slot empty",
+            "method": (
+                "WW authors All-at-Once; original prompt and "
+                "parser; answer slot empty"
+            ),
             "source_commit": subprocess.check_output(
-                ["git", "-C", str(authors.WW_SOURCE.parents[2]), "rev-parse", "HEAD"], text=True
+                [
+                    "git",
+                    "-C",
+                    str(authors.WW_SOURCE.parents[2]),
+                    "rev-parse",
+                    "HEAD",
+                ],
+                text=True,
             ).strip(),
             "source_sha256": engine.sha(authors.WW_SOURCE),
             "parser_amendment": (
-                "Original parser first; if formatting fails, remove Markdown ** delimiters only "
-                "and retry same parser. Preserve raw output and prior strict failure. No model "
-                "correction prompts."
+                "Original parser first; if formatting "
+                "fails, remove Markdown ** delimiters "
+                "only and retry same parser. Preserve "
+                "raw output and prior strict failure. No "
+                "model correction prompts."
             ),
             "model_metadata": model,
             "planned": {"hand": 58, "algo": 126},
-            "retries": "3 HTTP attempts, pilot at most2 passes, full at most4 failed-only passes; keep all attempts",
-            "indexing": "authors step0 converted+1 once; reference mistake_step+1",
-            "timing": "per-trace seconds and series wall include retries; HTTP sum excludes queue/LF, parallel calls overlap",
+            "retries": (
+                "3 HTTP attempts, pilot at most2 passes, full "
+                "at most4 failed-only passes; keep all "
+                "attempts"
+            ),
+            "indexing": (
+                "authors step0 converted+1 once; reference mistake_step+1"
+            ),
+            "timing": (
+                "per-trace seconds and series wall include "
+                "retries; HTTP sum excludes queue/LF, "
+                "parallel calls overlap"
+            ),
         },
     )
     engine.dump(
@@ -181,7 +230,9 @@ async def launch(mode):
             for c in cs
         ],
     )
-    key = engine.dotenv_values("/home/alina/Desktop/AutoJudge/.env")["OPENROUTER_API_KEY"]
+    key = engine.dotenv_values("/home/alina/Desktop/AutoJudge/.env")[
+        "OPENROUTER_API_KEY"
+    ]
     runner = engine.Runner(key, MODEL)
     phase = "pilot_three"
 
@@ -194,7 +245,8 @@ async def launch(mode):
                 return
             rp.rename(path / f"result-previous-{time.time_ns()}.json")
         engine.dump(
-            path / "input.json", {"messages": c["messages"], "access": mode, "tools": False}
+            path / "input.json",
+            {"messages": c["messages"], "access": mode, "tools": False},
         )
         t = time.time()
         try:
@@ -215,7 +267,10 @@ async def launch(mode):
                 raise ValueError("WW prediction step outside raw trace")
             result = {"status": "ok", "prediction": prediction}
         except Exception as e:
-            result = {"status": "failed", "error": type(e).__name__ + ": " + str(e)}
+            result = {
+                "status": "failed",
+                "error": type(e).__name__ + ": " + str(e),
+            }
         result.update(
             benchmark="WW",
             method="authors-" + mode,
@@ -249,9 +304,11 @@ async def launch(mode):
             for c in pilot:
                 await evaluate(c)
             if all(
-                json.loads((root / c["subset"] / c["trace_id"] / "result.json").read_text())[
-                    "status"
-                ]
+                json.loads(
+                    (
+                        root / c["subset"] / c["trace_id"] / "result.json"
+                    ).read_text()
+                )["status"]
                 == "ok"
                 for c in pilot
             ):
@@ -264,12 +321,17 @@ async def launch(mode):
             for i in range(0, len(cs), 4):
                 await asyncio.gather(*(evaluate(c) for c in cs[i : i + 4]))
             s = status(mode, phase, started, attempt=attempt)
-            if all(g["valid"] == g["planned"] == g["verified"] for g in s["counts"]):
+            if all(
+                g["valid"] == g["planned"] == g["verified"]
+                for g in s["counts"]
+            ):
                 status(mode, "complete", started, sheet_sync="pending")
                 return
         status(mode, "finished_with_errors", started, sheet_sync="pending")
     except Exception as e:
-        status(mode, "blocked", started, error=type(e).__name__ + ": " + str(e))
+        status(
+            mode, "blocked", started, error=type(e).__name__ + ": " + str(e)
+        )
         raise
     finally:
         await runner.client.aclose()

@@ -11,9 +11,15 @@ import pandas as pd
 BASE = Path(__file__).resolve().parent
 ROOT = BASE.parents[1]
 CONFIG = {
-    "glm54-low": ("z-ai/glm-5.4", ["--reasoning-effort", "low", "--structured-outputs"]),
+    "glm54-low": (
+        "z-ai/glm-5.4",
+        ["--reasoning-effort", "low", "--structured-outputs"],
+    ),
     "gptoss-low": ("openai/gpt-oss-120b", ["--reasoning-effort", "low"]),
-    "qwen36-fast": ("qwen/qwen3.6-35b-a3b", ["--no-reasoning", "--structured-outputs"]),
+    "qwen36-fast": (
+        "qwen/qwen3.6-35b-a3b",
+        ["--no-reasoning", "--structured-outputs"],
+    ),
     "glm53-flash-low": (
         "z-ai/glm-5.3-flash",
         ["--reasoning-effort", "low", "--structured-outputs"],
@@ -66,7 +72,10 @@ for attempt in range(1, 5):
     rc = subprocess.call(cmd + ["--retry-failed"], cwd=ROOT)
     counts = []
     for sub, n in [("hand", 58), ("algo", 126)]:
-        rs = [json.loads(p.read_text()) for p in (root / sub).glob("*/result.json")]
+        rs = [
+            json.loads(p.read_text())
+            for p in (root / sub).glob("*/result.json")
+        ]
         counts.append(
             {
                 "subset": sub,

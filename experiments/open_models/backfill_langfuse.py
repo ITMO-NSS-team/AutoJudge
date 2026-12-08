@@ -1,4 +1,4 @@
-"""Export existing artifacts honestly as retrospective traces, with read-back."""
+"Export existing artifacts honestly as retrospective traces, with read-back."
 
 import asyncio
 import json
@@ -26,13 +26,23 @@ async def main():
             print("export failure", str(p), type(e).__name__, flush=True)
         (BASE / "langfuse-backfill-status.json").write_text(
             json.dumps(
-                {"verified": verified, "total": len(paths), "failed": failed, "phase": "running"},
+                {
+                    "verified": verified,
+                    "total": len(paths),
+                    "failed": failed,
+                    "phase": "running",
+                },
                 indent=2,
             )
         )
     (BASE / "langfuse-backfill-status.json").write_text(
         json.dumps(
-            {"verified": verified, "total": len(paths), "failed": failed, "phase": "complete"},
+            {
+                "verified": verified,
+                "total": len(paths),
+                "failed": failed,
+                "phase": "complete",
+            },
             indent=2,
         )
     )

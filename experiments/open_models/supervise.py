@@ -13,7 +13,9 @@ MODEL = "deepseek/deepseek-v4.1-flash"
 
 
 def status(**kw):
-    (BASE / "supervisor-status.json").write_text(json.dumps({"time": time.time(), **kw}, indent=2))
+    (BASE / "supervisor-status.json").write_text(
+        json.dumps({"time": time.time(), **kw}, indent=2)
+    )
 
 
 def main():
@@ -38,7 +40,13 @@ def main():
         ]
     }
     for model in models:
-        command = [sys.executable, str(BASE / "run.py"), "run", "--model", model]
+        command = [
+            sys.executable,
+            str(BASE / "run.py"),
+            "run",
+            "--model",
+            model,
+        ]
         status(phase="pilot", model=model)
         rc = subprocess.call(command + ["--limit", "1"], cwd=ROOT)
         results = []
@@ -55,7 +63,11 @@ def main():
                 )
                 if p.exists():
                     results.append(json.loads(p.read_text()))
-        if rc or len(results) != 8 or any(r["status"] != "ok" for r in results):
+        if (
+            rc
+            or len(results) != 8
+            or any(r["status"] != "ok" for r in results)
+        ):
             status(
                 phase="pilot_failed",
                 model=model,
@@ -64,10 +76,17 @@ def main():
                 failures=[r for r in results if r["status"] != "ok"],
             )
             return 1
-        status(phase="full_grid", model=model, judges=[2, 3, 4, 5], hand=58, algo=126)
+        status(
+            phase="full_grid",
+            model=model,
+            judges=[2, 3, 4, 5],
+            hand=58,
+            algo=126,
+        )
         rc = subprocess.call(command, cwd=ROOT)
         subprocess.call(
-            [sys.executable, str(BASE / "run.py"), "report", "--model", model], cwd=ROOT
+            [sys.executable, str(BASE / "run.py"), "report", "--model", model],
+            cwd=ROOT,
         )
         if rc:
             status(phase="failed", model=model, returncode=rc)

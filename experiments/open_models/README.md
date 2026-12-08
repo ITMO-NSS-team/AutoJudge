@@ -10,8 +10,8 @@ Historical `finish_*` and PR-publication helpers are local operational scripts.
 
 ## Code layout
 
-- `experiment_config.py`: immutable experiment identities and transport settings.
-- `experiment_prompts.py`: WW and TRAIL prompt appendices; wording is versioned separately from transport.
+- `experiment_config.py`: local run identities and output paths; reusable transport settings live in `autojudge.judge_eval.config`.
+- `src/autojudge/meta_agents/prompts/evaluation.py`: shared WW, TRAIL and full-trace instructions, count constraints and correction prompts.
 - `run.py`: streaming HTTP transport, bounded retries, tool conversation and WW execution.
 - `trail_flash.py`: TRAIL input preparation, pool construction and verdict validation.
 - `ww_deepseek_pool_sizes.py` and `trail_deepseek_go.py`: experiment orchestration and read-only snapshots, with explicit configurations.
@@ -21,8 +21,17 @@ The `ww_deepseek_algo_two.py`, `trail_deepseek_single.py` and
 `trail_deepseek_reused.py` entry points pass configurations to shared runners.
 They do not replace functions or classes in imported modules. Existing CLI
 commands, artifact paths, run IDs and scoring contracts remain compatible.
+Shared code and prompts belong in the library; experiment files select inputs
+and run conditions. PEP 8 checks use 79-character lines and E/W/N/I rules via
+the local `ruff.toml`.
 Legacy launchers still accept their existing environment/global settings; the
 transport captures those settings when constructing a runner.
+
+Install the library before running standalone entry points:
+
+```bash
+.venv/bin/python -m pip install -e . --no-deps
+```
 
 Offline verification (no model requests):
 
@@ -31,7 +40,8 @@ OPENROUTER_API_KEY=test-placeholder PYTHONPATH=src:experiments/open_models \
   .venv/bin/python -m pytest -q tests/test_open_model_transport.py \
   tests/test_open_model_db.py tests/test_verified_tracing.py \
   tests/test_ww_scoring.py tests/test_ww_pool_counts.py \
-  tests/test_trail_pool_counts.py tests/test_trail_reused_pool.py
+  tests/test_trail_pool_counts.py tests/test_trail_reused_pool.py \
+  tests/test_prompt_imports.py
 .venv/bin/python -m ruff check experiments/open_models
 ```
 

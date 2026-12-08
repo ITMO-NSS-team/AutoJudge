@@ -1,4 +1,6 @@
-"""TRAIL metrics grounded in upstream calculate_metrics; rows for native tracker."""
+"""TRAIL metrics grounded in upstream calculate_metrics; rows for
+native tracker.
+"""
 
 import ast
 import hashlib
@@ -7,6 +9,7 @@ import time
 import typing
 
 import numpy as np
+
 from run_accounting import breakdown
 from trail_flash import BASE, GROUPS, MODEL, PREP, ROOT, RUN_ID, SOURCE, STATUS
 
@@ -46,23 +49,37 @@ tree = ast.parse(scorer.read_text())
 tree.body = [
     x
     for x in tree.body
-    if isinstance(x, ast.FunctionDef) and x.name in ["normalize_category", "calculate_metrics"]
+    if isinstance(x, ast.FunctionDef)
+    and x.name in ["normalize_category", "calculate_metrics"]
 ]
 ns = {"np": np, "Dict": typing.Dict, "List": typing.List}
 exec(compile(tree, str(scorer), "exec"), ns)
 ct = ast.parse(
-    open("/home/alina/Desktop/codegen-agent-eval/src/judge_mesh/scoring/trail_taxonomy.py").read()
+    open(
+        (
+            "/home/alina/Desktop/codegen-agent-eval/src/ju"
+            "dge_mesh/scoring/trail_taxonomy.py"
+        )
+    ).read()
 )
 CATS = next(
     ast.literal_eval(x.value)
     for x in ct.body
     if isinstance(x, ast.Assign)
-    and any(isinstance(t, ast.Name) and t.id == "ALL_CATEGORIES" for t in x.targets)
+    and any(
+        isinstance(t, ast.Name) and t.id == "ALL_CATEGORIES" for t in x.targets
+    )
 )
 
 
-def snapshot(*, root=ROOT, run_id=RUN_ID, status_path=STATUS, model=MODEL, groups=GROUPS):
-    status = json.loads(status_path.read_text()) if status_path.exists() else {"phase": "prepared"}
+def snapshot(
+    *, root=ROOT, run_id=RUN_ID, status_path=STATUS, model=MODEL, groups=GROUPS
+):
+    status = (
+        json.loads(status_path.read_text())
+        if status_path.exists()
+        else {"phase": "prepared"}
+    )
     cases = json.loads((PREP / "audit.json").read_text())
     rows = []
     details = []
@@ -83,7 +100,9 @@ def snapshot(*, root=ROOT, run_id=RUN_ID, status_path=STATUS, model=MODEL, group
             try:
                 gt = json.loads(text)
             except ValueError:
-                gt = json.loads(__import__("re").sub(r",(\s*[\]}])", r"\1", text))
+                gt = json.loads(
+                    __import__("re").sub(r",(\s*[\]}])", r"\1", text)
+                )
             if not p.exists():
                 continue
             r = json.loads(p.read_text())
@@ -95,7 +114,9 @@ def snapshot(*, root=ROOT, run_id=RUN_ID, status_path=STATUS, model=MODEL, group
                     info.get("verified") is True
                     and info.get("run_id") == run_id
                     and info.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
             pred = r.get("prediction", {"errors": [], "scores": []})
             m = ns["calculate_metrics"](gt, pred, CATS)
@@ -129,8 +150,14 @@ def snapshot(*, root=ROOT, run_id=RUN_ID, status_path=STATUS, model=MODEL, group
             fp = ((y == 0) & (p == 1)).sum(0)
             fn = ((y == 1) & (p == 0)).sum(0)
             den = 2 * tp + fp + fn
-            per = np.divide(2 * tp, den, out=np.zeros(len(CATS)), where=den != 0)
-            f1 = float((per * support).sum() / support.sum()) if support.sum() else 0
+            per = np.divide(
+                2 * tp, den, out=np.zeros(len(CATS)), where=den != 0
+            )
+            f1 = (
+                float((per * support).sum() / support.sum())
+                if support.sum()
+                else 0
+            )
         rho = "TBD"
         if len(scorepairs) > 1:
             a, b = np.array(scorepairs).T
@@ -141,7 +168,27 @@ def snapshot(*, root=ROOT, run_id=RUN_ID, status_path=STATUS, model=MODEL, group
         complete = valid == total and verified == total
         st = "Завершён" if complete else status["phase"]
         bc = breakdown(root / sub)
-        note = f"Coverage {valid}/{total}; LF verified tags+fingerprint {verified}/{total}. Missing cost calls={missing}. Frozen existing Gemini-named summaries; preparation price unknown, reused inputs. Category F1 over observed results; failed outputs empty; location/joint failures zero; Pearson valid score pairs n={len(scorepairs)}. Interim metrics until complete. Scorer sha256={hashlib.sha256(scorer.read_bytes()).hexdigest()[:12]}"
+        note = (
+            "Coverage "
+            f"{valid}"
+            "/"
+            f"{total}"
+            "; LF verified tags+fingerprint "
+            f"{verified}"
+            "/"
+            f"{total}"
+            ". Missing cost calls="
+            f"{missing}"
+            ". Frozen existing Gemini-named summaries; "
+            "preparation price unknown, reused inputs. "
+            "Category F1 over observed results; failed "
+            "outputs empty; location/joint failures zero; "
+            "Pearson valid score pairs n="
+            f"{len(scorepairs)}"
+            ". Interim metrics until complete. Scorer "
+            "sha256="
+            f"{hashlib.sha256(scorer.read_bytes()).hexdigest()[:12]}"
+        )
         row = [
             f"TRAIL {sub}",
             (project or "Pending server verification"),
@@ -179,7 +226,9 @@ def snapshot(*, root=ROOT, run_id=RUN_ID, status_path=STATUS, model=MODEL, group
                 "expected": total,
                 "verified": verified,
                 "complete": complete,
-                "destination_tab": "TRAIL" if complete else "Тестовые и неполные",
+                "destination_tab": "TRAIL"
+                if complete
+                else "Тестовые и неполные",
             }
         )
     return {
@@ -200,5 +249,7 @@ if __name__ == "__main__":
         )
         raise SystemExit(0)
     d = snapshot()
-    (BASE / "trail-sheet-pending.json").write_text(json.dumps(d, ensure_ascii=False, indent=2))
+    (BASE / "trail-sheet-pending.json").write_text(
+        json.dumps(d, ensure_ascii=False, indent=2)
+    )
     print(json.dumps(d, ensure_ascii=False))

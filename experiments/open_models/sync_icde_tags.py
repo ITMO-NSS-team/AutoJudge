@@ -1,4 +1,6 @@
-"""Retroactively tag retained traces and follow live runners without restarting calls."""
+"""Retroactively tag retained traces and follow live runners without
+restarting calls.
+"""
 
 import asyncio
 import datetime
@@ -7,6 +9,7 @@ import time
 import uuid
 
 import httpx
+
 from run_accounting import BASE, CONFIG, identity
 from tracing import VerifiedTracing
 
@@ -14,7 +17,9 @@ from tracing import VerifiedTracing
 async def main():
     v = VerifiedTracing()
     sem = asyncio.Semaphore(8)
-    async with httpx.AsyncClient(base_url=v.host, auth=(v.public, v.secret), timeout=45) as c:
+    async with httpx.AsyncClient(
+        base_url=v.host, auth=(v.public, v.secret), timeout=45
+    ) as c:
 
         async def update(p, run_id):
             async with sem:
@@ -96,7 +101,12 @@ async def main():
             (BASE / "icde-tag-sync-status.json").write_text(
                 json.dumps({"time": time.time(), "runs": stats}, indent=2)
             )
-            print("sweep", sweep, [(r["verified"], r["receipts"]) for r in stats], flush=True)
+            print(
+                "sweep",
+                sweep,
+                [(r["verified"], r["receipts"]) for r in stats],
+                flush=True,
+            )
             await asyncio.sleep(30)
 
 

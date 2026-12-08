@@ -1,4 +1,6 @@
-"""Read-only verified snapshots for current three runs; connector handles Sheets."""
+"""Read-only verified snapshots for current three runs; connector
+handles Sheets.
+"""
 
 import collections
 import hashlib
@@ -37,7 +39,9 @@ def snapshot():
                     info.get("verified") is True
                     and info.get("run_id") == status["run_id"]
                     and info.get("fingerprint")
-                    == hashlib.sha256(json.dumps(r, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(r, sort_keys=True).encode()
+                    ).hexdigest()
                 )
         for p in root.glob("**/calls/*.json"):
             r = json.loads(p.read_text())
@@ -53,16 +57,25 @@ def snapshot():
             tok[0] += u.get("prompt_tokens", 0)
             tok[1] += u.get("completion_tokens", 0)
             http += r.get("seconds", 0)
-        planned = {"hand": 58} if tag.startswith("deepseek") else {"hand": 58, "algo": 126}
+        planned = (
+            {"hand": 58}
+            if tag.startswith("deepseek")
+            else {"hand": 58, "algo": 126}
+        )
         groups = {}
         for sub, n in planned.items():
-            good = [r for r in rs if r["subset"] == sub and r["status"] == "ok"]
+            good = [
+                r for r in rs if r["subset"] == sub and r["status"] == "ok"
+            ]
             groups[sub] = {
                 "planned": n,
                 "observed": sum(r["subset"] == sub for r in rs),
                 "valid": len(good),
                 **{
-                    k: sum(all(field_matches(r, x) for x in keys) for r in good) / n
+                    k: sum(
+                        all(field_matches(r, x) for x in keys) for r in good
+                    )
+                    / n
                     for k, keys in [
                         ("agent", ["agent"]),
                         ("step", ["step"]),

@@ -9,7 +9,12 @@ import trail_flash as trail
 from run_accounting import identity
 
 TAG = "trail-deepseek-go-summary-db-judges-1-20261208"
-ROOT = task.BASE / ("artifacts-" + TAG) / task.MODEL.replace("/", "__") / "judges-1"
+ROOT = (
+    task.BASE
+    / ("artifacts-" + TAG)
+    / task.MODEL.replace("/", "__")
+    / "judges-1"
+)
 RUN_ID = identity(ROOT)["run_id"]
 
 
@@ -25,7 +30,12 @@ EXPERIMENT = task.TrailExperiment(CONFIG, runner_class=SingleTrailRunner)
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["run", "status", "tracker"], default="run", nargs="?")
+    p.add_argument(
+        "action",
+        choices=["run", "status", "tracker"],
+        default="run",
+        nargs="?",
+    )
     a = p.parse_args()
     if a.action == "run":
         asyncio.run(EXPERIMENT.launch())

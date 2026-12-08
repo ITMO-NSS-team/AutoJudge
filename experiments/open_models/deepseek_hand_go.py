@@ -1,4 +1,4 @@
-"""Fresh sequential Hand run, OpenCode subscription, frozen summaries and DB."""
+"Fresh sequential Hand run, OpenCode subscription, frozen summaries and DB."
 
 import asyncio
 import hashlib
@@ -9,8 +9,9 @@ import time
 from pathlib import Path
 
 import pandas as pd
-import run
 from dotenv import dotenv_values
+
+import run
 from run_accounting import identity
 from ww_scoring import agent_matches, field_matches
 
@@ -23,9 +24,16 @@ def save(s, x):
 
 
 def snapshot(root, start, phase):
-    results = [json.loads(p.read_text()) for p in root.glob("hand/*/result.json")]
-    receipts = [json.loads(p.read_text()) for p in root.glob("hand/*/langfuse-receipt.json")]
-    calls = [json.loads(p.read_text()) for p in root.glob("hand/*/calls/*.json")]
+    results = [
+        json.loads(p.read_text()) for p in root.glob("hand/*/result.json")
+    ]
+    receipts = [
+        json.loads(p.read_text())
+        for p in root.glob("hand/*/langfuse-receipt.json")
+    ]
+    calls = [
+        json.loads(p.read_text()) for p in root.glob("hand/*/calls/*.json")
+    ]
     good = [r for r in results if r["status"] == "ok"]
     times = [r["seconds"] for r in good]
     out = {
@@ -39,14 +47,21 @@ def snapshot(root, start, phase):
         "valid": len(good),
         "verified": sum(r.get("verified", False) for r in receipts),
         "agent_correct": sum(
-            agent_matches(r["prediction"]["agent"], r["reference"]["agent"]) for r in good
+            agent_matches(r["prediction"]["agent"], r["reference"]["agent"])
+            for r in good
         ),
-        "step_correct": sum(r["prediction"]["step"] == r["reference"]["step"] for r in good),
-        "joint_correct": sum(all(field_matches(r, k) for k in ["agent", "step"]) for r in good),
+        "step_correct": sum(
+            r["prediction"]["step"] == r["reference"]["step"] for r in good
+        ),
+        "joint_correct": sum(
+            all(field_matches(r, k) for k in ["agent", "step"]) for r in good
+        ),
         "http_seconds_sum": sum(c.get("seconds", 0) for c in calls),
         "evaluation_seconds_sum": sum(r["seconds"] for r in results),
         "per_trace_mean_seconds": statistics.mean(times) if times else None,
-        "per_trace_median_seconds": statistics.median(times) if times else None,
+        "per_trace_median_seconds": statistics.median(times)
+        if times
+        else None,
         "subscription_cost_usd": None,
     }
     save("status", out)
@@ -55,7 +70,9 @@ def snapshot(root, start, phase):
 
 async def main():
     os.environ.update(
-        WW_API_ENDPOINT="https://opencode.ai/inference/go/openai/v1/chat/completions",
+        WW_API_ENDPOINT=(
+            "https://opencode.ai/inference/go/openai/v1/chat/completions"
+        ),
         WW_API_MODEL="deepseek-v4.1-flash",
         WW_PROVIDER="go",
         WW_REQUEST_CONCURRENCY="4",
@@ -76,13 +93,18 @@ async def main():
         expected = [f"{tid}_{i}" for i in range(1, len(row["history"]) + 1)]
         assert [s["state_id"] for s in summary["steps"]] == expected, tid
         assert (
-            run.fetch("hand", tid, {"state_id": expected[0], "table_name": "who_when"}).get(
-                "message"
-            )
+            run.fetch(
+                "hand",
+                tid,
+                {"state_id": expected[0], "table_name": "who_when"},
+            ).get("message")
             == "Success"
         )
         cases.append(
-            {"trace_id": tid, "summary_sha256": hashlib.sha256(sp.read_bytes()).hexdigest()}
+            {
+                "trace_id": tid,
+                "summary_sha256": hashlib.sha256(sp.read_bytes()).hexdigest(),
+            }
         )
     started = time.time()
     save(
@@ -99,34 +121,46 @@ async def main():
             "intermediate_judges": 2,
             "aggregators": 1,
             "pool": "per-trace",
-            "access": "frozen summary + PostgreSQL tool; no summarization calls",
+            "access": (
+                "frozen summary + PostgreSQL tool; no summarization calls"
+            ),
             "trace_concurrency": 1,
             "judge_concurrency": "parallel",
             "pilot": 3,
             "cases": cases,
             "timing": (
-                "per-trace result.seconds includes pool, judges, aggregator, DB and retries; "
-                "HTTP sum excludes queue and telemetry, parallel calls overlap; series wall "
+                "per-trace result.seconds includes pool, "
+                "judges, aggregator, DB and retries; "
+                "HTTP sum excludes queue and telemetry, "
+                "parallel calls overlap; series wall "
                 "includes LF read-back"
             ),
             "cost": "subscription USD unknown; exclude shared summarization",
         },
     )
-    key = dotenv_values("/home/alina/.config/autojudge/provider-keys.env")["OPENCODE_API_KEY"]
+    key = dotenv_values(("/home/alina/.config/autojudge/provider-keys.env"))[
+        "OPENCODE_API_KEY"
+    ]
     runner = run.Runner(key, run.MODEL)
     try:
         for i, (_, row) in enumerate(df.iterrows()):
             snapshot(root, started, "pilot" if i < 3 else "running")
             await runner.trace("hand", row, 2)
             current = json.loads(
-                (root / "hand" / str(row["question_ID"]) / "result.json").read_text()
+                (
+                    root / "hand" / str(row["question_ID"]) / "result.json"
+                ).read_text()
             )
             state = snapshot(root, started, "pilot" if i < 2 else "running")
             print(json.dumps(state), flush=True)
             if i < 3 and current["status"] != "ok":
                 snapshot(root, started, "pilot_failed")
                 return
-        snapshot(root, started, "complete" if state["valid"] == 58 else "finished_with_errors")
+        snapshot(
+            root,
+            started,
+            "complete" if state["valid"] == 58 else "finished_with_errors",
+        )
     except Exception as e:
         state = snapshot(root, started, "blocked")
         state["error"] = type(e).__name__ + ": " + str(e)

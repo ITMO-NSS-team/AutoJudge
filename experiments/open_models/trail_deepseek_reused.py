@@ -6,23 +6,24 @@ import fcntl
 import json
 import re
 
+from autojudge.meta_agents.prompts import evaluation as evaluation_prompts
+
 import run as engine
 import trail_deepseek_go as task
 import trail_flash as trail
 from run_accounting import identity
 
 TAG = "trail-deepseek-go-summary-db-reused-judges-2-20261208"
-ROOT = task.BASE / ("artifacts-" + TAG) / task.MODEL.replace("/", "__") / "judges-2"
+ROOT = (
+    task.BASE
+    / ("artifacts-" + TAG)
+    / task.MODEL.replace("/", "__")
+    / "judges-2"
+)
 RUN_ID = identity(ROOT)["run_id"]
 SHARED = ROOT / "_shared" / "pool"
 ORIGINAL_RUNNER = trail.TrailRunner
-REUSE_INSTRUCTION = (
-    "\nThis one pool will be reused unchanged across117 different TRAIL GAIA executions. "
-    "Use the supplied first summary only to understand the input format and evaluation needs. "
-    "Every instruction must evaluate the CURRENT history_for_evaluating, query and valid_span_ids. "
-    "Do not hardcode any trace ID, span ID, step record ID, task-specific claim or verdict from the seed. "
-    "Use generic criteria from the supplied taxonomy and runtime PostgreSQL tool; retain exactly2 judges+1 FINAL_AGGREGATOR."
-)
+REUSE_INSTRUCTION = evaluation_prompts.TRAIL_REUSED_POOL
 
 
 def validate_pool(pool):
@@ -32,11 +33,16 @@ def validate_pool(pool):
     if len(set(names)) != 3 or names.count("FINAL_AGGREGATOR") != 1:
         raise ValueError("Invalid shared pool names")
     for p in pool:
-        if not isinstance(p.get("instructions"), str) or not p["instructions"].strip():
+        if (
+            not isinstance(p.get("instructions"), str)
+            or not p["instructions"].strip()
+        ):
             raise ValueError("Empty shared judge instruction")
         if not isinstance(p.get("mcp_tools"), list):
             raise ValueError("Invalid tools list")
-        if re.search(r"(?<![a-fA-F0-9])[a-fA-F0-9]{16,64}(?![a-fA-F0-9])", json.dumps(p)):
+        if re.search(
+            r"(?<![a-fA-F0-9])[a-fA-F0-9]{16,64}(?![a-fA-F0-9])", json.dumps(p)
+        ):
             raise ValueError("Shared pool hardcodes a trace/span/hash ID")
     return pool
 
@@ -48,19 +54,29 @@ def load_pool(shared=None):
     manifest = json.loads((shared / "manifest.json").read_text())
     actual = engine.sha(shared / "pool.json")
     if manifest["pool_sha256"] != actual:
-        raise RuntimeError("Cached pool changed: refusing to regenerate or continue")
+        raise RuntimeError(
+            "Cached pool changed: refusing to regenerate or continue"
+        )
     return pool, actual
 
 
 class ReusedTrailRunner(ORIGINAL_RUNNER):
     @property
     def shared_path(self):
-        return self.root / "_shared" / "pool" if getattr(self, "config", None) else SHARED
+        return (
+            self.root / "_shared" / "pool"
+            if getattr(self, "config", None)
+            else SHARED
+        )
 
-    async def agent(self, path, stage, instructions, payload, subset, tid, tools=True):
+    async def agent(
+        self, path, stage, instructions, payload, subset, tid, tools=True
+    ):
         if stage == "pool":
             instructions += REUSE_INSTRUCTION
-        return await super().agent(path, stage, instructions, payload, subset, tid, tools)
+        return await super().agent(
+            path, stage, instructions, payload, subset, tid, tools
+        )
 
     async def prepare_shared_pool(self, cases):
         assert len(cases) == 117 and all(c["subset"] == "gaia" for c in cases)
@@ -74,12 +90,13 @@ class ReusedTrailRunner(ORIGINAL_RUNNER):
                     await asyncio.sleep(0.2)
             try:
                 c = cases[0]
-                summary = json.loads((trail.PREP / "gaia" / (c["trace_id"] + ".json")).read_text())
+                summary = json.loads(
+                    (
+                        trail.PREP / "gaia" / (c["trace_id"] + ".json")
+                    ).read_text()
+                )
                 payload = {
-                    "query": (
-                        "Evaluate this agent execution using the TRAIL taxonomy. Locate errors by their "
-                        "original span_id, not a step number."
-                    ),
+                    "query": (evaluation_prompts.TRAIL_QUERY),
                     "history_for_evaluating": summary,
                     "table_name": "trail",
                     "valid_span_ids": c["spans"],
@@ -87,11 +104,17 @@ class ReusedTrailRunner(ORIGINAL_RUNNER):
                 if not (self.shared_path / "pool.json").exists():
                     engine.dump(self.shared_path / "input.json", payload)
                     pool = validate_pool(
-                        await super().build_pool(self.shared_path, payload, "gaia", c["trace_id"])
+                        await super().build_pool(
+                            self.shared_path, payload, "gaia", c["trace_id"]
+                        )
                     )
                     engine.dump(self.shared_path / "pool.json", pool)
                 else:
-                    validate_pool(json.loads((self.shared_path / "pool.json").read_text()))
+                    validate_pool(
+                        json.loads(
+                            (self.shared_path / "pool.json").read_text()
+                        )
+                    )
                 sha = engine.sha(self.shared_path / "pool.json")
                 if not (self.shared_path / "manifest.json").exists():
                     engine.dump(
@@ -101,10 +124,15 @@ class ReusedTrailRunner(ORIGINAL_RUNNER):
                             "pool_sha256": sha,
                             "seed_trace": c["trace_id"],
                             "seed_summary_sha256": c["summary_sha256"],
-                            "seed_selection": "first GAIA in fixed audited ordering, independent of labels/predictions",
+                            "seed_selection": (
+                                "first GAIA in fixed audited ordering, "
+                                "independent of labels/predictions"
+                            ),
                             "cases": 117,
                             "policy": (
-                                "One successful construction, cache immutable across all traces/retries/resumes; "
+                                "One successful construction, cache "
+                                "immutable across all "
+                                "traces/retries/resumes; "
                                 "HTTP/pool-structure retries retained."
                             ),
                         },
@@ -128,10 +156,16 @@ class ReusedTrailRunner(ORIGINAL_RUNNER):
                 protocol.update(
                     pool="reused",
                     shared_pool_sha256=sha,
-                    shared_pool_manifest=str(self.shared_path / "manifest.json"),
+                    shared_pool_manifest=str(
+                        self.shared_path / "manifest.json"
+                    ),
                     pool_seed=c["trace_id"],
                     reuse_instruction=REUSE_INSTRUCTION,
-                    pool_cost_accounting="shared cost/tokens/HTTP included once in GAIA evaluation; never duplicated into per-trace calls",
+                    pool_cost_accounting=(
+                        "shared cost/tokens/HTTP included once in "
+                        "GAIA evaluation; never duplicated into "
+                        "per-trace calls"
+                    ),
                 )
                 engine.dump(self.config.protocol_path, protocol)
             finally:
@@ -153,13 +187,20 @@ class ReusedTrailRunner(ORIGINAL_RUNNER):
         return pool
 
 
-CONFIG = task.ExperimentConfig(task.BASE, TAG, 2, subsets=("gaia",), pool_mode="reused")
+CONFIG = task.ExperimentConfig(
+    task.BASE, TAG, 2, subsets=("gaia",), pool_mode="reused"
+)
 EXPERIMENT = task.TrailExperiment(CONFIG, runner_class=ReusedTrailRunner)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("action", choices=["run", "status", "tracker"], default="run", nargs="?")
+    p.add_argument(
+        "action",
+        choices=["run", "status", "tracker"],
+        default="run",
+        nargs="?",
+    )
     a = p.parse_args()
     if a.action == "run":
         asyncio.run(EXPERIMENT.launch())

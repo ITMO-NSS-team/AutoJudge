@@ -1,4 +1,6 @@
-"""One fixed judge-count series: three-case smoke gate, full WW, bounded retries."""
+"""One fixed judge-count series: three-case smoke gate, full WW,
+bounded retries.
+"""
 
 import hashlib
 import json
@@ -8,6 +10,7 @@ import time
 from pathlib import Path
 
 import pandas as pd
+
 from run_accounting import identity
 from ww_scoring import agent_matches
 
@@ -17,7 +20,12 @@ judges = int(sys.argv[1])
 assert judges in [3, 4, 5]
 TAG = f"glm53-flash-low-judges-{judges}"
 MODEL = "z-ai/glm-5.3-flash"
-FOLDER = BASE / ("artifacts-" + TAG) / MODEL.replace("/", "__") / f"judges-{judges}"
+FOLDER = (
+    BASE
+    / ("artifacts-" + TAG)
+    / MODEL.replace("/", "__")
+    / (f"judges-{judges}")
+)
 CMD = [
     sys.executable,
     str(BASE / "run.py"),
@@ -70,7 +78,9 @@ def stats():
                 verified += (
                     info.get("verified") is True
                     and info.get("fingerprint")
-                    == hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+                    == hashlib.sha256(
+                        json.dumps(data, sort_keys=True).encode()
+                    ).hexdigest()
                 )
         ok = [r for r in records if r["status"] == "ok"]
         output.append(
@@ -81,11 +91,19 @@ def stats():
                 "valid": len(ok),
                 "verified": verified,
                 "agent_correct": sum(
-                    agent_matches(r["prediction"]["agent"], r["reference"]["agent"]) for r in ok
+                    agent_matches(
+                        r["prediction"]["agent"], r["reference"]["agent"]
+                    )
+                    for r in ok
                 ),
-                "step_correct": sum(r["prediction"]["step"] == r["reference"]["step"] for r in ok),
+                "step_correct": sum(
+                    r["prediction"]["step"] == r["reference"]["step"]
+                    for r in ok
+                ),
                 "joint_correct": sum(
-                    agent_matches(r["prediction"]["agent"], r["reference"]["agent"])
+                    agent_matches(
+                        r["prediction"]["agent"], r["reference"]["agent"]
+                    )
                     and r["prediction"]["step"] == r["reference"]["step"]
                     for r in ok
                 ),
@@ -111,7 +129,9 @@ for subset, fname, n in [
                 d["status"] == "ok"
                 and r.get("verified") is True
                 and r.get("fingerprint")
-                == hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest()
+                == hashlib.sha256(
+                    json.dumps(d, sort_keys=True).encode()
+                ).hexdigest()
             )
 if rc or len(pilot) != 3 or not all(pilot):
     state(phase="pilot_failed", returncode=rc, counts=stats())
@@ -120,8 +140,15 @@ for attempt in range(1, 5):
     state(phase="full_grid", attempt=attempt, pilot_valid=3)
     rc = subprocess.call(CMD, cwd=ROOT)
     counts = stats()
-    if all(x["valid"] == x["expected"] and x["verified"] == x["expected"] for x in counts):
-        state(phase="complete", counts=counts, sheet_sync="pending_active_connector_turn")
+    if all(
+        x["valid"] == x["expected"] and x["verified"] == x["expected"]
+        for x in counts
+    ):
+        state(
+            phase="complete",
+            counts=counts,
+            sheet_sync="pending_active_connector_turn",
+        )
         (BASE / (TAG + "-sheet-ready.json")).write_text(
             json.dumps(
                 {

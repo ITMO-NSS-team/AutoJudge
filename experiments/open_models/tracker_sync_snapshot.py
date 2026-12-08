@@ -1,11 +1,15 @@
-"""Read small run/tag receipts plus current ablation rows for connector sync."""
+"Read small run/tag receipts plus current ablation rows for connector sync."
 
 import json
 
 from pool_size_tracker import HEADERS, snapshot
 from run_accounting import BASE, CONFIG, identity
 
-out = {"headers": HEADERS, "runs": [snapshot(n) for n in [3, 4, 5]], "tags": []}
+out = {
+    "headers": HEADERS,
+    "runs": [snapshot(n) for n in [3, 4, 5]],
+    "tags": [],
+}
 for a, m, n in CONFIG:
     root = BASE / a / m / f"judges-{n}"
     rid = identity(root)["run_id"]
