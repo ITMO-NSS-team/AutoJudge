@@ -1,4 +1,4 @@
-"""TRAIL GAIA117, per-trace1 microjudge+1aggregator, DeepSeek/OpenCode Go."""
+"""TRAIL GAIA: one judge plus an aggregator per trace on DeepSeek Go."""
 
 import argparse
 import asyncio

@@ -1,6 +1,6 @@
-"""Versioned prompt appendices; transport refactors must preserve their
-exact wording.
-"""
+"""Versioned evaluation instructions shared by benchmark runners."""
+
+PROMPT_VERSION = "evaluation-spacing-v2"
 
 WW_BREVITY = (
     "\nBe concise and finish promptly. Do not "
@@ -69,8 +69,8 @@ WW_STEP_SUMMARY = (
     "Preserve state_id, one-based step, agent name, tool "
     "failures, numerical claims and uncertainty. Do not "
     "evaluate or assign blame. Return JSON "
-    '{"steps":[{"state_id":"...","step":1,"agent":"...","summar'
-    'y":"..."}]}. Include every supplied step. Keep each '
+    '{"steps":[{"state_id":"...","step":1,"agent":"...",'
+    '"summary":"..."}]}. Include every supplied step. Keep each '
     "summary below 60 words."
 )
 
@@ -111,7 +111,7 @@ TRAIL_DB_SMOKE = (
 
 
 TRAIL_REUSED_POOL = (
-    "\nThis one pool will be reused unchanged across117 "
+    "\nThis one pool will be reused unchanged across 117 "
     "different TRAIL GAIA executions. Use the supplied first "
     "summary only to understand the input format and "
     "evaluation needs. Every instruction must evaluate the "
@@ -119,7 +119,7 @@ TRAIL_REUSED_POOL = (
     "Do not hardcode any trace ID, span ID, step record ID, "
     "task-specific claim or verdict from the seed. Use generic "
     "criteria from the supplied taxonomy and runtime "
-    "PostgreSQL tool; retain exactly2 judges+1 "
+    "PostgreSQL tool; retain exactly 2 judges + 1 "
     "FINAL_AGGREGATOR."
 )
 
@@ -151,7 +151,7 @@ FULL_TRACE_POOL_REQUIREMENT = (
 
 
 FULL_TRACE_POOL_CORRECTION = (
-    " CORRECTION: exactly2 intermediates plus1 "
+    " CORRECTION: exactly 2 intermediates plus 1 "
     "FINAL_AGGREGATOR; unique names; mcp_tools=[] for all."
 )
 
@@ -161,7 +161,7 @@ TRAIL_FULL_TAXONOMY_PREFIX = "\nUse exactly these taxonomy leaves: "
 
 TRAIL_FULL_LOCATION_RULES = (
     ". Copy exact valid_span_ids for location, never append "
-    "step suffixes. scores must be a one-object list."
+    "step suffixes. The scores field must be a one-object list."
 )
 
 
@@ -174,7 +174,7 @@ PUMPKIN_POOL_REQUIREMENT = (
 
 
 PUMPKIN_POOL_CORRECTION = (
-    " CORRECTION: exactly2 judges plus1 "
+    " CORRECTION: exactly 2 judges plus 1 "
     "FINAL_AGGREGATOR; unique names, no "
     "tools."
 )
@@ -184,7 +184,7 @@ TRAIL_CATEGORY_PREFIX = "\nSTRICT: category must be exactly one of "
 
 
 TRAIL_LOCATION_RULES = (
-    ". location must be copied EXACTLY from valid_span_ids, a "
+    ". The location field must be copied EXACTLY from valid_span_ids, a "
     "16-character span ID. Never append _step or use summary "
     "record id. Return scores as a list containing one object."
 )
@@ -192,15 +192,10 @@ TRAIL_LOCATION_RULES = (
 
 def ww_pool_requirement(judge_count: int) -> str:
     return (
-        "\nMANDATORY: Generate exactly "
-        f"{judge_count}"
-        " intermediate judges PLUS exactly one "
-        "FINAL_AGGREGATOR ("
-        f"{judge_count + 1}"
-        " total). Use the requested model for every "
-        "judge. Return ONLY a JSON array of objects "
-        "with name, instructions, mcp_tools. No other "
-        "judges."
+        f"\nMANDATORY: Generate exactly {judge_count} intermediate judges "
+        f"PLUS exactly one FINAL_AGGREGATOR ({judge_count + 1} total). "
+        "Use the requested model for every judge. Return ONLY a JSON array "
+        "of objects with name, instructions, mcp_tools. No other judges."
     )
 
 
@@ -208,42 +203,28 @@ def ww_pool_correction(
     judge_count: int, intermediate_count: int, aggregator_count: int
 ) -> str:
     return (
-        "\nCORRECTION: Your last response had "
-        f"{intermediate_count}"
-        " intermediate judges and "
-        f"{aggregator_count}"
-        " FINAL_AGGREGATOR entries. Return exactly "
-        f"{judge_count}"
-        " intermediate judges and ONE separate judge "
-        "named FINAL_AGGREGATOR, with unique names. "
-        "Never name an intermediate judge "
-        "FINAL_AGGREGATOR."
+        f"\nCORRECTION: Your last response had {intermediate_count} "
+        f"intermediate judges and {aggregator_count} FINAL_AGGREGATOR "
+        f"entries. Return exactly {judge_count} intermediate judges and "
+        "ONE separate judge named FINAL_AGGREGATOR, with unique names. "
+        "Never name an intermediate judge FINAL_AGGREGATOR."
     )
 
 
 def trail_pool_requirement(judge_count: int) -> str:
     return (
-        (
-            "\nMANDATORY: Return a JSON object "
-            '{"judges":[...]}, containing exactly '
-        )
-        + str(judge_count)
-        + (
-            " intermediate judges and one "
-            "FINAL_AGGREGATOR with unique names, "
-            "instructions and mcp_tools. Use "
-            "table_name trail. Final aggregator must "
-            "return the supplied TRAIL errors/scores "
-            "schema, never an agent/step verdict."
-        )
+        '\nMANDATORY: Return a JSON object {"judges":[...]}, containing '
+        f"exactly {judge_count} intermediate judges and one FINAL_AGGREGATOR "
+        "with unique names, instructions and mcp_tools. Use table_name trail. "
+        "Final aggregator must return the supplied TRAIL errors/scores "
+        "schema, never an agent/step verdict."
     )
 
 
 def trail_pool_correction(judge_count: int) -> str:
     return (
-        " CORRECTION: exactly "
-        + str(judge_count)
-        + " intermediate judges and ONE FINAL_AGGREGATOR."
+        f" CORRECTION: exactly {judge_count} intermediate judges and "
+        "ONE FINAL_AGGREGATOR."
     )
 
 

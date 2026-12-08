@@ -168,6 +168,93 @@ class TrailExperiment:
             engine.dump(self.config.status_path, s)
         return s
 
+    def build_protocol(self):
+        """Describe this condition without constructing a model client."""
+        return {
+            "run_id": self.config.run_id,
+            "provider": "OpenCode Go Plus subscription",
+            "endpoint": self.settings.endpoint,
+            "model": self.config.model,
+            "api_model": self.settings.api_model,
+            "temperature": 0,
+            "reasoning": {"enabled": True},
+            "max_output_tokens": 65536,
+            "judges": self.config.judges,
+            "aggregators": 1,
+            "pool": self.config.pool_mode,
+            "access": "frozen summary+PostgreSQL span retrieval",
+            "counts": {"gaia": 117},
+            "scope_amendment": (
+                "GAIA only; SWE-bench excluded by user. "
+                "Earlier per-trace condition retains a "
+                "separate cancelled SWE pilot; no SWE "
+                "scheduling here."
+            ),
+            "trace_concurrency": 1,
+            "judge_concurrency": "parallel",
+            "request_concurrency": 4,
+            "pilot": (
+                "3 GAIA, then forced DB smoke with LF "
+                "server read-back; verified smoke reused "
+                "on resume; full run only on success"
+            ),
+            "trace_passes": 3,
+            "http_attempts": 3,
+            "tool_rounds": 10,
+            "pool_validation_attempts": 3,
+            "aggregator_schema_attempts": 3,
+            "structured_pool_output": True,
+            "prompts": (
+                "TRAIL TrailRunner from "
+                "trail/glm_summary_db.py; exhaustive supported "
+                "errors, concise per error; no WW word "
+                "cap"
+            ),
+            "prompt_source_sha256": engine.sha(
+                BASE / "trail/glm_summary_db.py"
+            ),
+            "prompt_version": evaluation_prompts.PROMPT_VERSION,
+            "prompt_appendices_sha256": engine.sha(
+                engine.ROOT / "src/autojudge/meta_agents/prompts/evaluation.py"
+            ),
+            "taxonomy_schema_sha256": engine.sha(
+                engine.ROOT
+                / (
+                    "src/autojudge/meta_agents/prompts/output_sche"
+                    "ma_prompts/trail_bench.py"
+                )
+            ),
+            "input_audit_sha256": engine.sha(
+                BASE / (self.config.tag + "-input-audit.json")
+            ),
+            "summaries": (
+                "existing frozen summaries, same inputs as "
+                "prior GLM summary+DB run; generation "
+                "excluded from cost/time"
+            ),
+            "timing": (
+                "per-trace seconds "
+                "pool+judges+aggregator+DB/schema "
+                "retries; series wall includes "
+                "LF/pauses; HTTP sum excludes queue/LF "
+                "and overlaps parallel calls"
+            ),
+            "cost": (
+                "API-equivalent "
+                "usage.opencode.list_cost, not "
+                "subscription payment; all retained "
+                "attempts; preflight separate"
+            ),
+            "scoring": (
+                "TRAIL upstream scorer; "
+                "taxonomy/locations strict; failed "
+                "outputs empty; planned denominator "
+                "location/joint; category F1 over "
+                "observed with coverage; Pearson valid "
+                "score pairs"
+            ),
+        }
+
     async def launch(self):
         started = (
             json.loads(self.config.status_path.read_text()).get(
@@ -222,93 +309,7 @@ class TrailExperiment:
                 }
             )
         engine.dump(BASE / (self.config.tag + "-input-audit.json"), inputs)
-        engine.dump(
-            self.config.protocol_path,
-            {
-                "run_id": self.config.run_id,
-                "provider": "OpenCode Go Plus subscription",
-                "endpoint": self.settings.endpoint,
-                "model": self.config.model,
-                "api_model": self.settings.api_model,
-                "temperature": 0,
-                "reasoning": {"enabled": True},
-                "max_output_tokens": 65536,
-                "judges": self.config.judges,
-                "aggregators": 1,
-                "pool": self.config.pool_mode,
-                "access": "frozen summary+PostgreSQL span retrieval",
-                "counts": {"gaia": 117},
-                "scope_amendment": (
-                    "GAIA only; SWE-bench excluded by user. "
-                    "Earlier per-trace condition retains a "
-                    "separate cancelled SWE pilot; no SWE "
-                    "scheduling here."
-                ),
-                "trace_concurrency": 1,
-                "judge_concurrency": "parallel",
-                "request_concurrency": 4,
-                "pilot": (
-                    "3 GAIA, then forced DB smoke with LF "
-                    "server read-back; verified smoke reused "
-                    "on resume; full run only on success"
-                ),
-                "trace_passes": 3,
-                "http_attempts": 3,
-                "tool_rounds": 10,
-                "pool_validation_attempts": 3,
-                "aggregator_schema_attempts": 3,
-                "structured_pool_output": True,
-                "prompts": (
-                    "unchanged TRAIL TrailRunner from "
-                    "trail/glm_summary_db.py; exhaustive supported "
-                    "errors, concise per error; no WW word "
-                    "cap"
-                ),
-                "prompt_source_sha256": engine.sha(
-                    BASE / "trail/glm_summary_db.py"
-                ),
-                "prompt_appendices_sha256": engine.sha(
-                    engine.ROOT
-                    / "src/autojudge/meta_agents/prompts/evaluation.py"
-                ),
-                "taxonomy_schema_sha256": engine.sha(
-                    engine.self.config.root
-                    / (
-                        "src/autojudge/meta_agents/prompts/output_sche"
-                        "ma_prompts/trail_bench.py"
-                    )
-                ),
-                "input_audit_sha256": engine.sha(
-                    BASE / (self.config.tag + "-input-audit.json")
-                ),
-                "summaries": (
-                    "existing frozen summaries, same inputs as "
-                    "prior GLM summary+DB run; generation "
-                    "excluded from cost/time"
-                ),
-                "timing": (
-                    "per-trace seconds "
-                    "pool+judges+aggregator+DB/schema "
-                    "retries; series wall includes "
-                    "LF/pauses; HTTP sum excludes queue/LF "
-                    "and overlaps parallel calls"
-                ),
-                "cost": (
-                    "API-equivalent "
-                    "usage.opencode.list_cost, not "
-                    "subscription payment; all retained "
-                    "attempts; preflight separate"
-                ),
-                "scoring": (
-                    "TRAIL upstream scorer; "
-                    "taxonomy/locations strict; failed "
-                    "outputs empty; planned denominator "
-                    "location/joint; category F1 over "
-                    "observed with coverage; Pearson valid "
-                    "score pairs"
-                ),
-            },
-        )
+        engine.dump(self.config.protocol_path, self.build_protocol())
         runner = self.runner_class(
             dotenv_values("/home/alina/.config/autojudge/provider-keys.env")[
                 "OPENCODE_API_KEY"
@@ -493,7 +494,7 @@ class TrailExperiment:
                 row[25] += shared["input_tokens"]
                 row[26] += shared["output_tokens"]
                 row[21] += shared["http_seconds_sum"] / 86400
-                row[10] = "reused:1 pool for117 GAIA"
+                row[10] = "reused: 1 pool for 117 GAIA"
                 row[20] = s["wall_seconds"] / 86400
                 row[28] += (
                     (
@@ -507,10 +508,10 @@ class TrailExperiment:
                     + "."
                 )
             row[28] += (
-                " OpenCode Go Plus; DeepSeek; t0 reasoning enabled;"
+                " OpenCode Go Plus; DeepSeek; t = 0, reasoning enabled; "
                 + str(self.config.judges)
                 + (
-                    "+1 graph per trace; max65536. Cost≈USD "
+                    " + 1 graph per trace; max_tokens 65536. Cost≈USD "
                     "from usage.opencode.list_cost, not "
                     "subscription payment; "
                     "summaries/preflight excluded. Pool mode="

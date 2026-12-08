@@ -95,7 +95,7 @@ def ww_snapshot():
         f"{coverage[1]}"
         "/126. LF verified="
         f"{verified}"
-        "/184. t0 reasoninglow max65536. Authors "
+        "/184. temperature 0, reasoning low, max_tokens 65536. Authors "
         "zero-based step normalized +1 once. "
         "Fixed-denominator "
         "normalized-agent/exact-step metrics, "

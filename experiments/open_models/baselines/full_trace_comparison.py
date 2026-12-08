@@ -1,4 +1,4 @@
-"Matched full-trace, no-tools comparison: authors vs AutoJudge2+aggregator."
+"Matched full-trace, no-tools comparison: authors vs AutoJudge 2 + aggregator."
 
 import argparse
 import asyncio
@@ -159,8 +159,8 @@ def prepare():
                     "original_author_source_sha256": engine.sha(source),
                     "author_prompts_modified": False,
                     "ww_indexing": (
-                        "authors0-based normalized+1; "
-                        "AutoJudge1-based; reference0-based+1"
+                        "authors 0-based normalized + 1; "
+                        "AutoJudge 1-based; reference 0-based + 1"
                     ),
                     "retries": (
                         "3 HTTP attempts; 4 failed-only passes; "
@@ -249,7 +249,7 @@ class FullRunner(engine.Runner):
     async def call(self, path, stage, messages, tools=False):
         if tools:
             raise AssertionError("Tools forbidden in full-trace condition")
-        # Shared subscription concurrency1 across all four tmux processes.
+        # Shared subscription concurrency 1 across all four tmux processes.
         with (BASE / "zai-full-trace-request.lock").open("a") as lock:
             while True:
                 try:
@@ -382,7 +382,7 @@ async def evaluate(runner, kind, method, c):
                 engine.dump(path / f"invalid-pool-{time.time_ns()}.json", pool)
                 prompt += evaluation_prompts.FULL_TRACE_POOL_CORRECTION
             else:
-                raise ValueError("Invalid pool after3 attempts")
+                raise ValueError("Invalid pool after 3 attempts")
             engine.dump(path / "pool.json", pool)
             outputs = await asyncio.gather(
                 *(

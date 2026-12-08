@@ -1,4 +1,4 @@
-"""One cached AutoJudge pool for117 TRAIL GAIA summaries on OpenCode Go."""
+"""One cached AutoJudge pool for 117 TRAIL GAIA summaries on OpenCode Go."""
 
 import argparse
 import asyncio
@@ -27,7 +27,7 @@ REUSE_INSTRUCTION = evaluation_prompts.TRAIL_REUSED_POOL
 
 def validate_pool(pool):
     if not isinstance(pool, list) or len(pool) != 3:
-        raise ValueError("Expected exactly2 judges+aggregator")
+        raise ValueError("Expected exactly 2 judges + aggregator")
     names = [p.get("name") for p in pool]
     if len(set(names)) != 3 or names.count("FINAL_AGGREGATOR") != 1:
         raise ValueError("Invalid shared pool names")

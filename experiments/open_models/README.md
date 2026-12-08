@@ -8,6 +8,12 @@ Existing local artifacts and resume state are preserved when cleaning the PR.
 The commands below generate the named JSON files; they are not checked-in inputs.
 Historical `finish_*` and PR-publication helpers are local operational scripts.
 
+Shared instructions use explicit revisions. `evaluation-spacing-v2` corrects
+spacing in numeric instructions and sentence capitalization; judge counts,
+taxonomies and output schemas are unchanged. New WW/TRAIL DeepSeek protocols
+record this revision alongside the prompt-source SHA. Existing responses and
+running processes retain the exact prompts recorded for their original calls.
+
 ## Code layout
 
 ```text

@@ -1,4 +1,4 @@
-"""Algo-only2+1 completion; retain separate Hand/Algo run provenance."""
+"""Algo-only 2+1 completion; retain separate Hand/Algo run provenance."""
 
 import argparse
 import asyncio
@@ -36,7 +36,7 @@ def tracker():
     d.update(
         merge_target_hand_run_id=HAND_RUN_ID,
         merge_policy=(
-            "Fill existing Hand2+1 row after126 "
+            "Fill existing Hand 2+1 row after 126 "
             "valid Algo outputs; preserve Hand "
             "outputs and both real run IDs; sum "
             "split costs/tokens/HTTP, sum separate "
@@ -62,9 +62,9 @@ def merged_tracker():
     if h["valid"] != 58 or h["verified"] != 58:
         raise RuntimeError("Hand source not fully verified")
     row = d["row"][:]
-    row[0] = "Who&When Hand58+Algo126"
+    row[0] = "Who&When Hand 58+Algo 126"
     row[2] = HAND_RUN_ID
-    row[3] = "Hand07.12; Algo08.12.2026"
+    row[3] = "Hand 07.12; Algo 08.12.2026"
     row[11] = h["agent_correct"] / 58
     row[12] = h["step_correct"] / 58
     row[21] = h["joint_correct"] / 58
@@ -76,13 +76,13 @@ def merged_tracker():
     ) / 86400
     row[18] = (
         "Завершены два независимых split-прогона: "
-        "Hand58/58 LF58, Algo126/126 LF126. Hand run="
+        "Hand 58/58 LF 58, Algo 126/126 LF 126. Hand run="
         f"{HAND_RUN_ID}"
         "; Algo run="
         f"{RUN_ID}"
         ". Одинаковые DeepSeek/OpenCode Go, t0 "
         "reasoning enabled, frozen summary+DB, "
-        "per-trace2+1, max1M. ww-agent-normalized-v1; "
+        "per-trace 2+1, max 1M. ww-agent-normalized-v1; "
         "step exact. Time=сумма активных wall "
         "периодов, без ночного промежутка; "
         "tokens/HTTP/cost=sum обоих split, summaries "

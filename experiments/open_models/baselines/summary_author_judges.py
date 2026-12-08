@@ -260,7 +260,7 @@ def prepare(kind):
             "adaptations": [
                 "raw conversation replaced with same cached summaries",
                 "transport OpenRouter streaming",
-                "temperature0 reasoninglow max65536",
+                "temperature 0, reasoning low, max_tokens 65536",
                 "no GT supplied",
                 "4 bounded passes; all attempts retained",
             ],

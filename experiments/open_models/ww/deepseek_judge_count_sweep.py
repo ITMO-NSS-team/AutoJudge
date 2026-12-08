@@ -1,4 +1,4 @@
-"Fresh WW Hand+Algo runs with1,3 or6 judges on OpenCode Go; audited and gated."
+"""Audited WW judge-count sweeps on OpenCode Go."""
 
 import argparse
 import asyncio
@@ -224,8 +224,8 @@ async def launch(n, *, config=None):
             "trace_concurrency": 1,
             "max_requests_per_process": 4,
             "judge_concurrency": (
-                "parallel up to request slots;6-judge "
-                "condition queues beyond4 slots"
+                "parallel up to request slots; 6-judge "
+                "condition queues beyond 4 slots"
             ),
             "parallel_conditions": ([3, 6] if n in [3, 6] else [n]),
             "comparison_judge_counts": [1, 2, 3, 6],
@@ -234,7 +234,7 @@ async def launch(n, *, config=None):
                 if len(datasets) == 2
                 else "3 " + datasets[0][0]
             )
-            + ", up to2 passes; LF output/fingerprint/tags gate full run",
+            + ", up to 2 passes; LF output/fingerprint/tags gate full run",
             "full_trace_passes": 3,
             "http_attempts": 3,
             "tool_rounds": 10,
@@ -249,6 +249,7 @@ async def launch(n, *, config=None):
                 BASE / (tag + "-input-audit.json")
             ),
             "runner_sha256": engine.sha(BASE / "ww/summary_db_runner.py"),
+            "prompt_version": engine.evaluation_prompts.PROMPT_VERSION,
             "prompt_appendices_sha256": engine.sha(
                 engine.ROOT / "src/autojudge/meta_agents/prompts/evaluation.py"
             ),
@@ -395,17 +396,17 @@ def tracker(n, *, config=None):
         return g[key] / g["planned"] if g else "—"
 
     coverage = "; ".join(
-        f"{sub} valid{g['valid']}/{g['planned']} observed{g['observed']}"
+        f"{sub} valid {g['valid']}/{g['planned']} observed {g['observed']}"
         for sub, g in s["counts"].items()
     )
     strict = "; ".join(
         (
             f"{sub}"
-            " strictAA "
+            " strict AA "
             f"{g['strict_agent_correct']}"
             "/"
             f"{g['planned']}"
-            ", strictJoint "
+            ", strict Joint "
             f"{g['strict_joint_correct']}"
             "/"
             f"{g['planned']}"
@@ -416,13 +417,13 @@ def tracker(n, *, config=None):
         f"{s['phase']}"
         "; "
         f"{coverage}"
-        "; LF verified"
+        "; LF verified "
         f"{sum((g['verified'] for g in groups))}"
         "/"
         f"{planned}"
         ". OpenCode Go DeepSeek t0 reasoning enabled; "
         f"{n}"
-        "+1 per-trace; max1M, frozen summary+DB. "
+        "+1 per-trace; max 1M, frozen summary+DB. "
         f"{SCORING_VERSION}"
         "; fixed planned denominators, errors wrong. "
         f"{strict}"

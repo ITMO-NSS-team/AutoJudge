@@ -86,7 +86,7 @@ def snapshot(kind, method):
             f"{sum((x['verified'] for x in n))}"
             "; phase="
             f"{status['phase']}"
-            "; t0 reasoninglow max65536. WW "
+            "; temperature 0, reasoning low, max_tokens 65536. WW "
             "normalized-agent/exact-step metrics over "
             "fixed planned denominators. Authors "
             "step0-based normalized+1; AutoJudge1-based. "
