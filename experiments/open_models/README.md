@@ -522,3 +522,20 @@ continues independently. Tmux: `autojudge-trail-deepseek-1`. Status/tracker are 
 shared preparation is excluded, while recorded retries/stage costs are retained.
 TrailRunner's default remains2 intermediate judges; the single wrapper overrides
 only cardinality and run identity. Offline tests execute both1+1 and2+1 graphs.
+
+## Post-merge live smoke checks
+
+Use a new name for a fresh test, or the same name to inspect its saved status:
+
+```bash
+PYTHONPATH=src .venv/bin/python -m experiments.open_models.operations.smoke_benchmarks run --name postmerge-smoke-20261208
+PYTHONPATH=src .venv/bin/python -m experiments.open_models.operations.smoke_benchmarks status --name postmerge-smoke-20261208
+```
+
+This evaluates one nonempty WW Hand, WW Algo and TRAIL GAIA summary with
+DeepSeek/OpenCode Go, plus one complete Pumpkin trace with GLM/Z.ai. It checks
+both scoped PostgreSQL retrieval and actual tool use, strict output validation,
+and server-verified Langfuse receipts. SWE-bench is excluded. Cases are selected
+by input length without consulting labels. Separate artifact roots and run tags
+protect full benchmark runs. Technical samples belong on the test sheet even
+when all four checks succeed; they are not benchmark-quality estimates.

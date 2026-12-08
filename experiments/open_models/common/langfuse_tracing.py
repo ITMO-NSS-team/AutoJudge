@@ -26,6 +26,20 @@ def bounded(value, artifact):
     }
 
 
+def evaluation_trace_name(result, run_id):
+    """Choose the benchmark from metadata or the stable run identity."""
+    benchmark = result.get("benchmark")
+    if not benchmark:
+        benchmark = (
+            "PUMPKIN"
+            if "-pumpkin-" in run_id
+            else "TRAIL"
+            if "-trail-" in run_id
+            else "WW"
+        )
+    return f"autojudge-{benchmark.lower()}-evaluation"
+
+
 class VerifiedTracing:
     def __init__(self):
         env = dotenv_values(
@@ -117,14 +131,7 @@ class VerifiedTracing:
         count = 0
         expected_tools = len(list((path / "retrieval").glob("*.json")))
         with self.client.start_as_current_observation(
-            name=(
-                "autojudge-pumpkin-evaluation"
-                if result.get("benchmark") == "PUMPKIN"
-                else "autojudge-trail-evaluation"
-                if "artifacts-trail-" in str(path)
-                or result.get("benchmark") == "TRAIL"
-                else "autojudge-ww-evaluation"
-            ),
+            name=evaluation_trace_name(result, run_id),
             trace_context={"trace_id": tid},
             input={"artifact_path": str(path)},
             output=result,

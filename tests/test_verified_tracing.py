@@ -81,3 +81,16 @@ def test_readback_requires_actual_observations_and_matching_output(tmp_path, mon
     receipt = asyncio.run(tracing.publish(path, result, "model"))
     assert receipt["verified"] and receipt["generations"] == 1
     assert json.loads((path / "langfuse-receipt.json").read_text())["project_name"] == "test"
+
+
+@pytest.mark.parametrize(
+    "result,run_id,expected",
+    [
+        ({}, "autojudge-trail-smoke-run", "autojudge-trail-evaluation"),
+        ({}, "autojudge-ww-smoke-run", "autojudge-ww-evaluation"),
+        ({}, "autojudge-pumpkin-smoke-run", "autojudge-pumpkin-evaluation"),
+        ({"benchmark": "TRAIL"}, "custom-run", "autojudge-trail-evaluation"),
+    ],
+)
+def test_trace_kind_does_not_depend_on_artifact_directory(result, run_id, expected):
+    assert m.evaluation_trace_name(result, run_id) == expected

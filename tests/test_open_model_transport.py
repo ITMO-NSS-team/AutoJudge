@@ -154,3 +154,49 @@ def test_shared_conversation_uses_benchmark_retrieval_and_prompt(tmp_path, monke
         assert json.loads(seen[1][-1]["content"])["content"] == "original evidence"
         artifacts = list((tmp_path / runner_class.__name__ / "retrieval").glob("*.json"))
         assert len(artifacts) == 1
+
+
+def test_pumpkin_smoke_uses_isolated_root(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from experiments.open_models.pumpkin import full_trace_comparison
+
+    input_path = tmp_path / "input.json"
+    input_path.write_text('{"query":"Test","history_for_evaluating":{}}')
+    case = {
+        "subset": "small",
+        "trace_id": "smoke-trace",
+        "input_path": str(input_path),
+        "input_sha256": full_trace_comparison.full.engine.sha(input_path),
+        "reference": 1,
+    }
+    config = SimpleNamespace(root=tmp_path / "isolated", run_id="smoke-run")
+
+    def forbidden(*args):
+        raise AssertionError("The normal experiment setup must stay untouched")
+
+    async def agent(path, stage, *args):
+        if stage == "pool":
+            return json.dumps(
+                [
+                    {"name": name, "instructions": "Check evidence", "mcp_tools": []}
+                    for name in ["judge_a", "judge_b", "FINAL_AGGREGATOR"]
+                ]
+            )
+        if stage == "aggregator":
+            return '{"score":"ideal","justification":"Supported"}'
+        return "Evidence"
+
+    published = []
+
+    async def publish(path, result, *args, **kwargs):
+        published.append((path, result))
+
+    runner = SimpleNamespace(agent=agent, tracing=SimpleNamespace(publish=publish))
+    monkeypatch.setattr(full_trace_comparison, "setup", forbidden)
+    asyncio.run(full_trace_comparison.evaluate(runner, "autojudge", case, config=config))
+    path, result = published[0]
+    assert path == config.root / "small" / "smoke-trace"
+    assert result["status"] == "ok"
+    assert result["run_id"] == "smoke-run"
+    assert json.loads((path / "result.json").read_text()) == result
