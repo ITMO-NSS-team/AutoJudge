@@ -322,8 +322,11 @@ def binary(d):
     return d
 
 
-async def evaluate(runner, method, c):
-    _, root, rid = setup(method)
+async def evaluate(runner, method, c, *, config=None):
+    if config is None:
+        _, root, rid = setup(method)
+    else:
+        root, rid = config.root, config.run_id
     path = root / c["subset"] / c["trace_id"]
     rp = path / "result.json"
     if rp.exists():

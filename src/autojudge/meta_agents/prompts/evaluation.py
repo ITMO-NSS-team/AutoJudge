@@ -232,3 +232,12 @@ TRAIL_FULL_VERDICT_CORRECTION = (
     "Fix schema fields and use exact taxonomy leaves and span "
     "IDs; preserve supported evidence."
 )
+
+
+def db_retrieval_smoke(table_name: str) -> str:
+    """Use the same forced tool check for both retrieval benchmarks."""
+    if table_name not in {"who_when", "trail"}:
+        raise ValueError("Unsupported retrieval table")
+    return TRAIL_DB_SMOKE.replace(
+        "table_name trail", f"table_name {table_name}"
+    )
