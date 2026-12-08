@@ -1,5 +1,13 @@
 # Open-model reproducibility: Who&When summary + PostgreSQL retrieval
 
+Run artifacts are generated locally and are not source files: protocols, input
+audits, status/results JSON, model catalogues, tracing receipts and logs stay out
+of Git. Each runner writes its protocol and hashes before evaluation; retain
+these files with the corresponding `artifacts-*` directory for reproduction.
+Existing local artifacts and resume state are preserved when cleaning the PR.
+The commands below generate the named JSON files; they are not checked-in inputs.
+Historical `finish_*` and PR-publication helpers are local operational scripts.
+
 Branch: `experiment/open-model-reproducibility`, based on main `2aa0074`.
 
 Models: begin with `deepseek/deepseek-v4.1-flash`; next candidates
