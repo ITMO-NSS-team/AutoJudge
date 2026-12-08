@@ -37,6 +37,7 @@ def merged_tracker():
     row[18]=f"Завершены два независимых split-прогона: Hand58/58 LF58, Algo126/126 LF126. Hand run={HAND_RUN_ID}; Algo run={RUN_ID}. Одинаковые DeepSeek/OpenCode Go, t0 reasoning enabled, frozen summary+DB, per-trace2+1, max1M. ww-agent-normalized-v1; step exact. Time=сумма активных wall периодов, без ночного промежутка; tokens/HTTP/cost=sum обоих split, summaries excluded. Missing cost calls={h['missing_cost_calls']+a['missing_cost_calls']}. Hand не пересчитывался. Primary tag belongs to Hand; Algo tag retained here and in split-source manifest."
     row[19]=h['input_tokens']+a['input_tokens'];row[20]=h['output_tokens']+a['output_tokens'];row[23]=(h['http_seconds_sum']+a['http_seconds_sum'])/86400
     for ci,stage in [(24,'pool'),(25,'judges'),(26,'aggregator')]:row[ci]=h['stage_cost_api_equivalent_usd'].get(stage,0)+a['stage_cost_api_equivalent_usd'].get(stage,0)
+    row[28]=json.dumps({'hand':h['stage_missing_cost_calls'],'algo':a['stage_missing_cost_calls']})
     return {**d,'row':row,'primary_run_id':HAND_RUN_ID,'split_sources':{'hand':{'run_id':HAND_RUN_ID,'root':str(HAND_ROOT.relative_to(series.BASE)),'tag':HAND_TAG,'planned':58},'algo':{'run_id':RUN_ID,'root':str(ROOT.relative_to(series.BASE)),'tag':TAG,'planned':126}},'split_cost_per_trace':{'hand':h['api_equivalent_usd']/58,'algo':a['api_equivalent_usd']/126}}
 
 if __name__=='__main__':
