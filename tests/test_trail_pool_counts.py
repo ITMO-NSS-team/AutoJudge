@@ -97,7 +97,7 @@ def test_trail_conditions_do_not_replace_shared_runner_or_settings():
     assert single.EXPERIMENT.config.judges == 1
     assert reused.EXPERIMENT.config.pool_mode == "reused"
     assert task.DEFAULT_EXPERIMENT.runner_class is trail.TrailRunner
-    assert single.EXPERIMENT.runner_class is trail.TrailRunner
+    assert single.EXPERIMENT.runner_class is single.SingleTrailRunner
     assert reused.EXPERIMENT.runner_class is reused.ReusedTrailRunner
     assert len(trail.GROUPS) == 2  # Importing GAIA conditions must not drop SWE globally.
     assert all(g[0] == "gaia" for g in task.DEFAULT_EXPERIMENT.groups)

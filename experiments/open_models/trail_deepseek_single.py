@@ -5,6 +5,7 @@ import asyncio
 import json
 
 import trail_deepseek_go as task
+import trail_flash as trail
 from run_accounting import identity
 
 TAG = "trail-deepseek-go-summary-db-judges-1-20261208"
@@ -12,8 +13,14 @@ ROOT = task.BASE / ("artifacts-" + TAG) / task.MODEL.replace("/", "__") / "judge
 RUN_ID = identity(ROOT)["run_id"]
 
 
+class SingleTrailRunner(trail.TrailRunner):
+    """Keep the existing single-judge runner API for offline callers."""
+
+    intermediate_judges = 1
+
+
 CONFIG = task.ExperimentConfig(task.BASE, TAG, 1, subsets=("gaia",))
-EXPERIMENT = task.TrailExperiment(CONFIG)
+EXPERIMENT = task.TrailExperiment(CONFIG, runner_class=SingleTrailRunner)
 
 
 if __name__ == "__main__":
