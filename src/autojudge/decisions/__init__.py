@@ -1,0 +1,108 @@
+"""Unified Decision-model support for AutoJudge pipelines."""
+
+from autojudge.model_connection import DecisionTransportConfig
+
+from .contracts import (
+    FINAL_AGGREGATOR,
+    NONE_OPTION_ID,
+    REJECT_CHOICE,
+    DecisionPoolContract,
+    EvaluationCase,
+    EvaluationSpec,
+    EvidenceEvent,
+    MetricSpec,
+    Option,
+    ReferenceCase,
+    SpecialistDecisionFinding,
+    SpecialistSpec,
+    TargetSpec,
+    TraceInstructionPatch,
+    apply_instruction_patch,
+    instruction_slots,
+)
+from .nodes import (
+    ChatAggregatorNode,
+    DecisionAggregatorNode,
+    DecisionRuntimeContext,
+    DecisionSpecialistNode,
+    VerdictError,
+)
+from .normalization import normalize_trace, normalize_who_and_when_row
+from .planner import (
+    DecisionPoolPlanner,
+    PlanGenerationError,
+    TraceInstructionAdapter,
+    direct_decision_contract,
+)
+from .runner import (
+    DecisionRunResult,
+    build_adapted_plan,
+    build_decision_pipeline,
+    evaluate_with_decisions,
+    prepare_decision_contract,
+)
+from .schema_adapter import (
+    AdaptedSchemaPlan,
+    Candidate,
+    FieldBinding,
+    SchemaAdaptationError,
+    adapt_evaluation_spec,
+    adapt_output_schema,
+    assemble_verdict,
+    candidates_for,
+)
+from .scoring import aggregate_metric_scores, score_case_answers, validate_reference
+from .transport import BatchCallResult, BinaryAnswer, ChoiceAnswer, DecisionTransport
+
+__all__ = [
+    "DEFAULT_DECISIONS_MODEL",
+    "FINAL_AGGREGATOR",
+    "NONE_OPTION_ID",
+    "OPENROUTER_DECISIONS_URL",
+    "REJECT_CHOICE",
+    "AdaptedSchemaPlan",
+    "BatchCallResult",
+    "BinaryAnswer",
+    "Candidate",
+    "ChatAggregatorNode",
+    "ChoiceAnswer",
+    "DecisionAggregatorNode",
+    "DecisionPoolContract",
+    "DecisionPoolPlanner",
+    "DecisionRunResult",
+    "DecisionRuntimeContext",
+    "DecisionSpecialistNode",
+    "DecisionTransport",
+    "DecisionTransportConfig",
+    "EvaluationCase",
+    "EvaluationSpec",
+    "EvidenceEvent",
+    "FieldBinding",
+    "MetricSpec",
+    "Option",
+    "PlanGenerationError",
+    "ReferenceCase",
+    "SchemaAdaptationError",
+    "SpecialistDecisionFinding",
+    "SpecialistSpec",
+    "TargetSpec",
+    "TraceInstructionAdapter",
+    "TraceInstructionPatch",
+    "VerdictError",
+    "adapt_evaluation_spec",
+    "adapt_output_schema",
+    "aggregate_metric_scores",
+    "apply_instruction_patch",
+    "assemble_verdict",
+    "build_adapted_plan",
+    "build_decision_pipeline",
+    "candidates_for",
+    "direct_decision_contract",
+    "evaluate_with_decisions",
+    "instruction_slots",
+    "normalize_trace",
+    "normalize_who_and_when_row",
+    "prepare_decision_contract",
+    "score_case_answers",
+    "validate_reference",
+]

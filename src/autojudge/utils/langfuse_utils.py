@@ -12,15 +12,24 @@ if TYPE_CHECKING:
 
 load_dotenv()
 
-REQUIRED_LANGFUSE_VARS = ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_HOST"]
+REQUIRED_LANGFUSE_VARS = ["LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"]
 LANGFUSE_FLUSH_DELAY = 1.5
+_DISABLED_VALUES = frozenset({"0", "false", "no", "off"})
 
 _instrumentation_enabled = False
 langfuse = None
 
 
+def langfuse_base_url() -> str:
+    return (os.getenv("LANGFUSE_BASE_URL") or os.getenv("LANGFUSE_HOST") or "").strip()
+
+
 def check_langfuse_env() -> bool:
-    return all(os.getenv(var) for var in REQUIRED_LANGFUSE_VARS)
+    if (os.getenv("LANGFUSE_TRACING_ENABLED") or "true").strip().lower() in _DISABLED_VALUES:
+        return False
+    return all((os.getenv(var) or "").strip() for var in REQUIRED_LANGFUSE_VARS) and bool(
+        langfuse_base_url()
+    )
 
 
 def setup_langfuse_instrumentation() -> None:
@@ -30,13 +39,24 @@ def setup_langfuse_instrumentation() -> None:
         return
 
     if check_langfuse_env():
+        base_url = langfuse_base_url()
+        if base_url:
+            if not (os.getenv("LANGFUSE_HOST") or "").strip():
+                os.environ["LANGFUSE_HOST"] = base_url
+            if not (os.getenv("LANGFUSE_BASE_URL") or "").strip():
+                os.environ["LANGFUSE_BASE_URL"] = base_url
         langfuse = get_client()
         Agent.instrument_all()
         _instrumentation_enabled = True
 
 
 def is_instrumentation_enabled() -> bool:
-    return _instrumentation_enabled
+    return _instrumentation_enabled and check_langfuse_env()
+
+
+def flush_langfuse() -> None:
+    if is_instrumentation_enabled():
+        get_client().flush()
 
 
 @observe(name="autojudge_execution_task_")

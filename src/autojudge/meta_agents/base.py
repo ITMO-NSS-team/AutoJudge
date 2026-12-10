@@ -6,8 +6,13 @@ from dotenv import load_dotenv
 from pydantic import BaseModel
 from pydantic_ai import Agent, ModelSettings, RunUsage
 from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.providers.openrouter import OpenRouterProvider
 
+from autojudge.model_connection import (
+    chat_api_key,
+    chat_extra_settings,
+    chat_model_profile,
+    chat_provider,
+)
 from autojudge.pipeline.types import UsageTrackingMixin
 from autojudge.utils.langfuse_utils import setup_langfuse_instrumentation
 
@@ -31,13 +36,8 @@ class BaseMetaAgent(UsageTrackingMixin, ABC):
         max_tokens: int = DEFAULT_MAX_TOKENS,
         timeout: int = DEFAULT_TIMEOUT,
         retries: int = DEFAULT_RETRIES,
+        model_override: Any = None,
     ):
-        self.api_key = os.getenv("OPENROUTER_API_KEY") or ""
-        if not self.api_key:
-            raise RuntimeError(
-                "No OPENROUTER_API_KEY provided. Set it in environment or pass as argument."
-            )
-
         if not 0.0 <= temperature <= 1.0:
             raise ValueError(f"Temperature must be in [0.0, 1.0], got {temperature}")
 
@@ -46,8 +46,8 @@ class BaseMetaAgent(UsageTrackingMixin, ABC):
         self.max_tokens = max_tokens
         self.timeout = timeout
         self.retries = retries
-
-        self._model = self._create_model()
+        self.api_key = "" if model_override is not None else chat_api_key()
+        self._model = model_override if model_override is not None else self._create_model()
         self.agent = self._create_agent()
         self._usage: Optional[RunUsage] = None
 
@@ -56,11 +56,13 @@ class BaseMetaAgent(UsageTrackingMixin, ABC):
             temperature=self.temperature,
             max_tokens=self.max_tokens,
             timeout=self.timeout,
+            **chat_extra_settings(),
         )
 
         return OpenAIChatModel(
             self.model,
-            provider=OpenRouterProvider(api_key=self.api_key),
+            provider=chat_provider(self.api_key),
+            profile=chat_model_profile(),
             settings=settings,
         )
 
@@ -72,14 +74,15 @@ class BaseMetaAgent(UsageTrackingMixin, ABC):
         system_prompt = self._get_system_prompt()
         output_type = self._get_output_type()
 
-        return Agent(
+        agent = Agent(
             name=self.__class__.__name__,
             model=self._model,
             output_type=output_type,
             system_prompt=system_prompt,
             retries=self.retries,
-            instrument=True,
         )
+        agent.instrument = True
+        return agent
 
     @abstractmethod
     def _get_system_prompt(self) -> str:
@@ -94,5 +97,6 @@ class BaseMetaAgent(UsageTrackingMixin, ABC):
     async def _run_agent(self, prompt: str) -> Any:
         """Run agent with given prompt and return structured output."""
         result = await self.agent.run(prompt)
-        self._usage = result.usage()
+        usage = result.usage
+        self._usage = usage() if callable(usage) else usage
         return result.output

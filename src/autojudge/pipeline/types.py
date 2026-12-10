@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 
 from genai_prices import Usage, calc_price
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pydantic_ai import RunUsage
 from pydantic_ai.messages import ModelMessage
 
@@ -21,6 +22,21 @@ GraphDict = Dict[str, List[str]]
 ExecutionLevels = List[List["AgentNode"]]
 
 
+@dataclass
+class NodeExecutionResult:
+    """Unified execution outcome returned by AgentNode.execute()."""
+
+    output: Any
+    usage: Optional[RunUsage] = None
+    message_history: List[ModelMessage] = field(default_factory=list)
+    provider_cost_usd: Optional[float] = None
+    cost_complete: bool = True
+    cost_source: Literal["provider_receipt", "catalog_estimate", "none"] = "catalog_estimate"
+    attempts: List[Dict[str, Any]] = field(default_factory=list)
+    batch_id: Optional[str] = None
+    metadata: Dict[str, Any] = field(default_factory=dict)
+
+
 class NodeTrace(BaseModel):
     """Trace of single node execution"""
 
@@ -29,6 +45,12 @@ class NodeTrace(BaseModel):
     model: str
     message_history: List[ModelMessage]
     usage: Optional[RunUsage] = None
+    batch_id: Optional[str] = None
+    provider_cost_usd: Optional[float] = None
+    cost_complete: bool = True
+    cost_source: str = "catalog_estimate"
+    attempts: List[Dict[str, Any]] = Field(default_factory=list)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class PipelineTrace(BaseModel):

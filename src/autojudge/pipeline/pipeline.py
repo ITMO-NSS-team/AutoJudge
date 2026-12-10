@@ -13,7 +13,7 @@ from autojudge.utils.logger import get_artifact_path, get_logger
 
 from .node import AgentNode
 from .node_session import NodeExecution, NodeSession
-from .types import CostBreakdown, ExecutionLevels, NodeTrace, PipelineTrace
+from .types import CostBreakdown, ExecutionLevels, NodeExecutionResult, NodeTrace, PipelineTrace
 
 logger = get_logger()
 
@@ -24,12 +24,16 @@ class Pipeline:
     def __init__(
         self,
         execution_order: list[AgentNode],
+        *,
+        runtime_context: Any = None,
     ):
         self.execution_order = execution_order
+        self.runtime_context = runtime_context
         self.node_session = NodeSession()
 
-        # Pipeline trace
-        self._trace: PipelineTrace
+        # Pipeline trace and unique Decision batch ledger
+        self._trace: Optional[PipelineTrace] = None
+        self._batch_records: dict[str, Any] = {}
 
         # Compute execution levels for parallel execution
         self._execution_levels = self._compute_execution_levels()
@@ -74,6 +78,46 @@ class Pipeline:
 
         return levels
 
+    def record_batch(self, batch_result: Any) -> None:
+        """Record a physical Decisions batch once so shared nodes are not double-counted."""
+        self._batch_records[batch_result.batch_id] = batch_result
+
+    def record_node_result(self, node: AgentNode, exec_res: NodeExecutionResult) -> Any:
+        """Store usage, node trace, batch receipts, and session output for one node."""
+        node._usage = exec_res.usage
+
+        metadata = dict(exec_res.metadata)
+        batch_results = metadata.pop("batch_results", None)
+        if batch_results:
+            for batch in batch_results:
+                self.record_batch(batch)
+            metadata["batch_ids_recorded"] = True
+
+        node_trace = NodeTrace(
+            node_id=node.id,
+            node_name=node.name,
+            model=node.model,
+            message_history=exec_res.message_history,
+            usage=exec_res.usage,
+            batch_id=exec_res.batch_id,
+            provider_cost_usd=exec_res.provider_cost_usd,
+            cost_complete=exec_res.cost_complete,
+            cost_source=exec_res.cost_source,
+            attempts=exec_res.attempts,
+            metadata=metadata,
+        )
+
+        if self._trace is not None:
+            self._trace.node_traces.append(node_trace)
+
+        execution = NodeExecution(
+            node_id=node.id,
+            node_name=node.name,
+            output=exec_res.output,
+        )
+        self.node_session.add_node_execution(execution)
+        return exec_res.output
+
     async def _execute_node(self, node: AgentNode) -> Any:
         """Execute a single node."""
         # Check if already executed
@@ -91,59 +135,64 @@ class Pipeline:
 
         # Execute agent
         logger.info(f"Executing node: {node.name} (id: {node.id})")
-        agent = node.build_agent()
-        result = await agent.run(node_input)
+        exec_res = await node.execute(node_input, self.runtime_context)
         logger.info(f"Completed node: {node.name} (id: {node.id})")
 
-        # Store usage in node for cost tracking
-        node._usage = result.usage()
+        return self.record_node_result(node, exec_res)
 
-        # Store node trace
-        node_trace = NodeTrace(
-            node_id=node.id,
-            node_name=node.name,
-            model=node.model,
-            message_history=result.all_messages(),
-            usage=result.usage(),
-        )
-
-        if self._trace is not None:
-            self._trace.node_traces.append(node_trace)
-
-        # Store node result in session
-        execution = NodeExecution(
-            node_id=node.id,
-            node_name=node.name,
-            output=result.output,
-        )
-        self.node_session.add_node_execution(execution)
-
-        return result.output
-
-    async def _execute_level(self, level_nodes: list[AgentNode]) -> None:
-        """Execute all nodes in a level concurrently using asyncio.gather()."""
+    async def _execute_level(
+        self, level_nodes: list[AgentNode], level_idx: int = 0
+    ) -> None:
+        """Execute all nodes in a level concurrently, coalescing batchable Decision nodes."""
         if not level_nodes:
             return
 
-        # Log which nodes will be executed concurrently
-        node_names = [f"{node.name} (id: {node.id})" for node in level_nodes]
+        batch_groups: dict[Any, list[AgentNode]] = {}
+        remaining: list[AgentNode] = []
+        for node in level_nodes:
+            if (
+                node.id not in self.node_session.node_executions
+                and self.runtime_context is not None
+                and hasattr(node, "can_batch")
+                and node.can_batch(self.runtime_context)
+            ):
+                self.node_session.validate_dependencies(node)
+                key = node.batch_group_key(self.runtime_context)
+                batch_groups.setdefault(key, []).append(node)
+            else:
+                remaining.append(node)
+
+        tasks: list[Any] = []
+        task_labels: list[str] = []
+        if batch_groups and hasattr(self.runtime_context, "execute_batch_group"):
+            for group_nodes in batch_groups.values():
+                tasks.append(
+                    self.runtime_context.execute_batch_group(
+                        group_nodes, level_idx=level_idx, pipeline=self
+                    )
+                )
+                task_labels.append(",".join(n.name for n in group_nodes))
+        else:
+            remaining = level_nodes
+
+        for node in remaining:
+            tasks.append(self._execute_node(node))
+            task_labels.append(node.name)
+
         if len(level_nodes) > 1:
+            node_names = [f"{node.name} (id: {node.id})" for node in level_nodes]
             logger.info(
                 f"Executing {len(level_nodes)} nodes concurrently: {', '.join(node_names)}"
             )
 
-        # Execute all nodes concurrently
-        tasks = [self._execute_node(node) for node in level_nodes]
         results = await asyncio.gather(*tasks, return_exceptions=True)
 
-        # Check for exceptions and log them
         errors = []
-        for node, result in zip(level_nodes, results):
+        for label, result in zip(task_labels, results):
             if isinstance(result, Exception):
-                logger.error(f"Node '{node.name}' failed with error: {result}")
-                errors.append((node.name, result))
+                logger.error(f"Node '{label}' failed with error: {result}")
+                errors.append((label, result))
 
-        # If any node failed, raise an exception with details
         if errors:
             error_details = "; ".join([f"{name}: {err}" for name, err in errors])
             raise RuntimeError(
@@ -152,11 +201,10 @@ class Pipeline:
 
     async def ainvoke(self, query: Any) -> Any:
         """Asynchronous pipeline execution."""
-        # Set original query in node session
         query_str = str(query)
         self.node_session.set_original_query(query_str)
+        self._batch_records = {}
 
-        # Initialize pipeline trace
         self._trace = PipelineTrace(
             session_id=self.node_session.session_id,
             original_query=query_str,
@@ -166,22 +214,27 @@ class Pipeline:
 
         logger.info("Starting pipeline execution")
 
-        # Execute nodes level by level (nodes within a level run concurrently)
-        for level_idx, level_nodes in enumerate(self._execution_levels):
-            logger.info(f"Executing level {level_idx} with {len(level_nodes)} node(s)")
-            await self._execute_level(level_nodes)
-            logger.info(f"Completed level {level_idx}")
+        opened = False
+        if self.runtime_context is not None and hasattr(self.runtime_context, "bind_session"):
+            self.runtime_context.bind_session(self.node_session)
+        if self.runtime_context is not None and hasattr(self.runtime_context, "open"):
+            await self.runtime_context.open()
+            opened = True
+        try:
+            for level_idx, level_nodes in enumerate(self._execution_levels):
+                logger.info(f"Executing level {level_idx} with {len(level_nodes)} node(s)")
+                await self._execute_level(level_nodes, level_idx=level_idx)
+                logger.info(f"Completed level {level_idx}")
 
-        # Return result of the final node (last in execution order)
-        final_node = self.execution_order[-1]
-        final_output = self.node_session.node_executions[final_node.id].output
+            final_node = self.execution_order[-1]
+            final_output = self.node_session.node_executions[final_node.id].output
+            self._trace.final_output = final_output
 
-        # Update trace with final output
-        self._trace.final_output = final_output
-
-        logger.info(f"Pipeline completed. Final result from: {final_node.name}")
-        print(final_output)
-        return final_output
+            logger.info(f"Pipeline completed. Final result from: {final_node.name}")
+            return final_output
+        finally:
+            if opened and hasattr(self.runtime_context, "close"):
+                await self.runtime_context.close()
 
     def invoke(self, query: Any) -> Any:
         """Synchronous pipeline execution."""
@@ -207,6 +260,64 @@ class Pipeline:
         """Total tokens (input + output) across all nodes."""
         return self.input_tokens + self.output_tokens
 
+    def cost_summary(self) -> dict[str, Any]:
+        """Return exact Decision provider receipts plus Chat catalog estimates without double-counting."""
+        batches = list(self._batch_records.values())
+        provider_cost = sum(float(batch.recorded_cost_usd) for batch in batches)
+        cost_complete = all(bool(batch.cost_complete) for batch in batches)
+        decision_attempts = sum(len(batch.attempts) or 1 for batch in batches)
+
+        if self._trace is not None:
+            for nt in self._trace.node_traces:
+                if nt.cost_source == "provider_receipt":
+                    if not nt.cost_complete:
+                        cost_complete = False
+                    if (
+                        nt.provider_cost_usd is not None
+                        and not nt.metadata.get("batch_ids_recorded")
+                        and (nt.batch_id is None or nt.batch_id not in self._batch_records)
+                    ):
+                        provider_cost += float(nt.provider_cost_usd)
+
+        chat_input = 0.0
+        chat_output = 0.0
+        chat_calls = 0
+        for node in self.execution_order:
+            if getattr(node, "is_decision_node", False):
+                continue
+            node_cost = node.cost
+            chat_input += node_cost.input_price
+            chat_output += node_cost.output_price
+            if node._usage is not None:
+                chat_calls += int(getattr(node._usage, "requests", 1) or 1)
+
+        chat_cost = chat_input + chat_output
+        recorded_cost = provider_cost + chat_cost
+        return {
+            "recorded_cost_usd": recorded_cost,
+            "cost_usd": recorded_cost if cost_complete else None,
+            "cost_complete": cost_complete,
+            "http_calls": len(batches) + chat_calls,
+            "decision_batches": len(batches),
+            "decision_attempts": decision_attempts,
+            "chat_calls": chat_calls,
+            "by_source": {
+                "provider_receipt": provider_cost,
+                "catalog_estimate": chat_cost,
+            },
+            "batches": [
+                {
+                    "batch_id": b.batch_id,
+                    "stage": b.stage,
+                    "question_ids": b.question_ids,
+                    "recorded_cost_usd": b.recorded_cost_usd,
+                    "cost_complete": b.cost_complete,
+                    "status": b.status,
+                }
+                for b in batches
+            ],
+        }
+
     @property
     def cost(self) -> CostBreakdown:
         """Total cost breakdown for pipeline execution."""
@@ -214,9 +325,14 @@ class Pipeline:
         total_output = 0.0
 
         for node in self.execution_order:
+            if getattr(node, "is_decision_node", False):
+                continue
             node_cost = node.cost
             total_input += node_cost.input_price
             total_output += node_cost.output_price
+
+        provider_cost = self.cost_summary()["by_source"]["provider_receipt"]
+        total_input += provider_cost
 
         return CostBreakdown(
             input_price=total_input,
