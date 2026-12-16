@@ -17,6 +17,7 @@ from pydantic_ai.providers.openrouter import OpenRouterProvider
 
 _TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
+_REASONING_EFFORT_VALUES = frozenset({"minimal", "low", "medium", "high"})
 _DEFAULT_OPENCODE_SESSION_ID = f"autojudge-{uuid.uuid4().hex[:12]}"
 
 
@@ -90,9 +91,16 @@ def is_custom_chat_gateway(env: Mapping[str, str] | None = None) -> bool:
     return bool(opencode_base_url(env) or omniroute_base_url(env) or openrouter_base_url(env))
 
 
+def meta_reasoning_effort(env: Mapping[str, str] | None = None) -> str | None:
+    source = os.environ if env is None else env
+    raw = (source.get("META_AGENT_REASONING") or "").strip().lower()
+    return raw if raw in _REASONING_EFFORT_VALUES else None
+
+
 def meta_reasoning_enabled(env: Mapping[str, str] | None = None) -> bool:
     source = os.environ if env is None else env
-    return (source.get("META_AGENT_REASONING") or "").strip().lower() in _TRUE_VALUES
+    raw = (source.get("META_AGENT_REASONING") or "").strip().lower()
+    return raw in _TRUE_VALUES or raw in _REASONING_EFFORT_VALUES
 
 
 def chat_api_key(env: Mapping[str, str] | None = None) -> str:
@@ -144,6 +152,9 @@ def chat_extra_settings(env: Mapping[str, str] | None = None) -> dict[str, Any]:
                 "x-opencode-session": opencode_session_id(env),
             }
         }
+    effort = meta_reasoning_effort(env)
+    if effort is not None:
+        return {"extra_body": {"reasoning": {"effort": effort}}}
     if is_custom_chat_gateway(env) and not meta_reasoning_enabled(env):
         return {"extra_body": {"reasoning": {"enabled": False}}}
     return {}

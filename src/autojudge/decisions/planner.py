@@ -68,6 +68,21 @@ def _planner_case_view(
     }
 
 
+def _shared_case_schema_view(case: EvaluationCase) -> dict[str, Any]:
+    """Return structural case metadata only so shared/hybrid planners never leak trace #1."""
+    event_fields = sorted(
+        {key for ev in case.events[:5] for key in ev.model_dump(mode="json").keys()}
+    )
+    return {
+        "event_count": len(case.events),
+        "actor_count": len({ev.actor for ev in case.events if ev.actor}),
+        "event_fields": event_fields,
+        "has_summary": bool(case.summary),
+        "has_metadata": bool(case.metadata),
+        "schema_only_for_shared_planning": True,
+    }
+
+
 class PlanGenerationError(RuntimeError):
     """Raised when Meta LLM planning or instruction patching fails validation."""
 
@@ -137,7 +152,11 @@ class DecisionPoolPlanner(BaseMetaAgent):
             raise PlanGenerationError(f"specialist_count must be in [2, {self.max_specialists}]")
 
         self._usage = None
-        case_view = _planner_case_view(case)
+        case_view = (
+            _shared_case_schema_view(case)
+            if planning_mode in {"shared", "hybrid"}
+            else _planner_case_view(case)
+        )
 
         payload = {
             "prompt_version": PLANNER_PROMPT_VERSION,
@@ -180,6 +199,14 @@ class DecisionPoolPlanner(BaseMetaAgent):
                     raise ValueError(
                         f"Generated {len(specialists)} specialists, "
                         f"limit is {self.max_specialists}"
+                    )
+                if adapted_plan.targets and not any(
+                    spec.question_kind == "choice" and spec.target_id is not None
+                    for spec in specialists
+                ):
+                    raise ValueError(
+                        "At least one specialist must use question_kind='choice' "
+                        "with a declared target_id"
                     )
                 return DecisionPoolContract(
                     planning_mode=planning_mode,

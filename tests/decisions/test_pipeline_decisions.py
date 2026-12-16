@@ -330,6 +330,7 @@ async def test_two_pass_summary_retrieval_drilldown():
     assert len(seen_events_per_call) == 3
     assert "RAW_DETAIL" not in seen_events_per_call[0][2]
     assert "RAW_DETAIL" in seen_events_per_call[1][2]
+    assert "RAW_DETAIL" in seen_events_per_call[2][2]
     assert pipeline.trace.node_traces[0].metadata["steps_read"] == ["message_2", "message_3"]
 
 
@@ -464,3 +465,306 @@ async def test_chat_aggregator_raises_when_all_specialists_failed():
 
     with pytest.raises(RuntimeError, match="All specialist decision calls failed"):
         await agg.execute("err_case", runtime_context=ctx)
+
+
+@pytest.mark.asyncio
+async def test_uncertain_retrieval_policy_gating_and_chat_aggregator_propagation():
+    summarized_case, raw_case = _trace_case(summary_mode=True)
+    verdict_schema = {
+        "type": "object",
+        "required": ["verdict", "rationale"],
+        "properties": {
+            "verdict": {"type": "string", "enum": ["pass", "fail"]},
+            "rationale": {"type": "string"},
+        },
+    }
+    adapted = adapt_output_schema(verdict_schema, aggregator_backend="chat")
+    target = TargetSpec(id="origin_event", question="Which event failed?", source="events")
+    contract = DecisionPoolContract(
+        planning_mode="shared",
+        specialists=[
+            SpecialistSpec(
+                name="STEP_LOCATOR",
+                question="Which step caused failure?",
+                question_kind="choice",
+                target_id="origin_event",
+            )
+        ],
+        targets=[target],
+        output_schema=adapted.original_schema,
+        adapted_schema=adapted.adapted_schema,
+    )
+    cfg = DecisionTransportConfig(endpoint="https://mock.local/decisions", model="mock-decision")
+
+    async def _run(
+        base_probs: dict[str, float],
+        *,
+        max_prob: float = 0.65,
+        min_margin: float = 0.20,
+    ) -> tuple[Any, list[str], int]:
+        batches = 0
+        chat_prompts: list[str] = []
+
+        def dec_handler(request: httpx.Request) -> httpx.Response:
+            nonlocal batches
+            batches += 1
+            payload = json.loads(request.content)
+            answers = {}
+            for qid, qspec in payload["questions"].items():
+                probs = {k: base_probs[k] for k in qspec["criteria"] if k in base_probs}
+                best = max(probs, key=lambda k: probs[k])
+                answers[qid] = {"type": "choice", "choice": best, "probabilities": probs}
+            return httpx.Response(
+                200,
+                json={
+                    "model": payload["model"],
+                    "answers": answers,
+                    "usage": {"input_tokens": 100, "output_tokens": 2, "cost": 0.001},
+                },
+            )
+
+        def chat_fn(msgs: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+            chat_prompts.append(str(msgs[-1].parts[-1].content))
+            return ModelResponse(
+                parts=[TextPart(content=json.dumps({"verdict": "fail", "rationale": "Coder bug"}))]
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(dec_handler)) as client:
+            res = await evaluate_with_decisions(
+                contract,
+                summarized_case,
+                adapted_plan=adapted,
+                aggregator_backend="chat",
+                transport=DecisionTransport(cfg, client=client),
+                chat_model_override=FunctionModel(chat_fn),
+                raw_case=raw_case,
+                retrieval_top_k=2,
+                retrieval_policy="uncertain",
+                retrieval_max_prob=max_prob,
+                retrieval_min_margin=min_margin,
+            )
+        return res, chat_prompts, batches
+
+    # 1) Confident (p1=0.80, margin=0.70): skips retrieval & keeps summary events in ChatAggregator
+    res_skip, prompts_skip, batches_skip = await _run(
+        {"c_3": 0.80, "c_2": 0.10, "c_1": 0.05, "c_4": 0.03, "none": 0.02}
+    )
+    assert batches_skip == 1
+    assert res_skip.retrieval_summary["triggered"] is False
+    assert res_skip.retrieval_summary["steps_read"] == []
+    assert "RAW_DETAIL" not in prompts_skip[0]
+
+    # 2) Low p1 (p1=0.45, margin=0.35 >= 0.20): triggers via max_prob and updates ChatAggregator
+    res_low_p1, prompts_low_p1, batches_low_p1 = await _run(
+        {"c_3": 0.45, "c_2": 0.10, "c_1": 0.05, "c_4": 0.05, "none": 0.35}
+    )
+    assert batches_low_p1 == 2
+    assert res_low_p1.retrieval_summary["triggered"] is True
+    assert res_low_p1.retrieval_summary["steps_read"] == ["message_2", "message_3"]
+    assert "RAW_DETAIL" in prompts_low_p1[0]
+
+    # 3) Margin-only trigger (p1=0.55 >= 0.50, margin=0.13 < 0.20): triggers via min_margin
+    res_margin, prompts_margin, batches_margin = await _run(
+        {"c_3": 0.55, "c_2": 0.42, "c_1": 0.01, "c_4": 0.01, "none": 0.01},
+        max_prob=0.50,
+        min_margin=0.20,
+    )
+    assert batches_margin == 2
+    assert res_margin.retrieval_summary["triggered"] is True
+    assert res_margin.retrieval_summary["margin"] == pytest.approx(0.13)
+    assert res_margin.retrieval_summary["steps_read"] == ["message_2", "message_3"]
+    assert "RAW_DETAIL" in prompts_margin[0]
+
+    with pytest.raises(ValueError, match="retrieval_max_prob"):
+        build_decision_pipeline(
+            contract,
+            summarized_case,
+            adapted_plan=adapted,
+            retrieval_max_prob=1.5,
+        )
+
+
+def test_decisions_exports_and_final_contour_defaults(monkeypatch: pytest.MonkeyPatch):
+    import inspect
+
+    from pydantic_ai.models.openai import OpenAIChatModel
+    from pydantic_ai.models.openrouter import OpenRouterModel
+
+    import autojudge.decisions as decisions_mod
+    from autojudge.decisions.nodes import ChatAggregatorNode
+    from autojudge.decisions.runner import build_adapted_plan, prepare_decision_contract
+
+    for symbol in decisions_mod.__all__:
+        assert hasattr(decisions_mod, symbol)
+
+    assert decisions_mod.DEFAULT_DECISIONS_MODEL == "typesafe/jev-1.14"
+    assert decisions_mod.DEFAULT_DECISIONS_CHAT_MODEL == "deepseek/deepseek-v4.1-flash"
+    assert decisions_mod.DEFAULT_PLANNING_MODE == "shared"
+    assert decisions_mod.DEFAULT_AGGREGATOR_BACKEND == "chat"
+    assert decisions_mod.DEFAULT_SPECIALIST_COUNT == 8
+
+    assert inspect.signature(build_adapted_plan).parameters["aggregator_backend"].default == "chat"
+    prep_params = inspect.signature(prepare_decision_contract).parameters
+    assert prep_params["planning_mode"].default == "shared"
+    assert prep_params["aggregator_backend"].default == "chat"
+    assert prep_params["specialist_count"].default == 8
+    assert prep_params["meta_model"].default == "deepseek/deepseek-v4.1-flash"
+
+    pipe_params = inspect.signature(build_decision_pipeline).parameters
+    assert pipe_params["aggregator_backend"].default == "chat"
+    assert pipe_params["chat_aggregator_model"].default == "deepseek/deepseek-v4.1-flash"
+
+    eval_params = inspect.signature(evaluate_with_decisions).parameters
+    assert eval_params["aggregator_backend"].default == "chat"
+    assert eval_params["adapter_model"].default == "deepseek/deepseek-v4.1-flash"
+    assert eval_params["chat_aggregator_model"].default == "deepseek/deepseek-v4.1-flash"
+
+    for var in (
+        "OPENCODE_BASE_URL",
+        "OPENCODE_API_KEY",
+        "OMNIROUTE_BASE_URL",
+        "OMNIROUTE_API_KEY",
+        "OPENROUTER_BASE_URL",
+        "AGENT_NODE_MODEL",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test-key")
+
+    plan = adapt_output_schema(_verdict_schema(), aggregator_backend="chat")
+    node = ChatAggregatorNode(name="FINAL_AGGREGATOR", instructions="Agg", adapted_plan=plan)
+    assert node.model == "deepseek/deepseek-v4.1-flash"
+    or_agent = node.build_agent()
+    assert isinstance(or_agent.model, OpenRouterModel)
+    assert or_agent.model.settings["openrouter_usage"] == {"include": True}
+
+    monkeypatch.setenv("OPENCODE_BASE_URL", "https://opencode.ai/inference/go/openai/v1")
+    monkeypatch.setenv("OPENCODE_API_KEY", "oc-test-key")
+    oc_agent = node.build_agent()
+    assert isinstance(oc_agent.model, OpenAIChatModel)
+    assert not isinstance(oc_agent.model, OpenRouterModel)
+
+
+@pytest.mark.asyncio
+async def test_chat_aggregator_provider_receipt_cost_and_unknown_catalog_completeness():
+    from pydantic_ai.usage import RequestUsage
+
+    case, _ = _trace_case()
+    simple_schema = {
+        "type": "object",
+        "required": ["verdict", "rationale"],
+        "properties": {
+            "verdict": {"type": "string", "enum": ["pass", "fail"]},
+            "rationale": {"type": "string"},
+        },
+    }
+    adapted = adapt_output_schema(simple_schema, aggregator_backend="chat")
+    contract = DecisionPoolContract(
+        planning_mode="shared",
+        specialists=[SpecialistSpec(name="CHECK_01", question="Check rule?", question_kind="noul")],
+        targets=adapted.targets,
+        output_schema=adapted.original_schema,
+        adapted_schema=adapted.adapted_schema,
+    )
+
+    def dec_handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "model": payload["model"],
+                "answers": {"CHECK_01": {"type": "noul", "noul": 0.9}},
+                "usage": {"input_tokens": 50, "output_tokens": 1, "cost": 0.002},
+            },
+        )
+
+    cfg = DecisionTransportConfig(endpoint="https://mock.local/decisions", model="mock-decision")
+
+    # 1. Exact OpenRouter receipts across 1 repair attempt (no catalog double-counting)
+    repair_calls = 0
+
+    def full_receipt_fn(_msgs: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        nonlocal repair_calls
+        repair_calls += 1
+        if repair_calls == 1:
+            return ModelResponse(
+                parts=[TextPart(content="invalid json")],
+                usage=RequestUsage(input_tokens=1000, output_tokens=100),
+                provider_details={"cost": 0.0021},
+            )
+        return ModelResponse(
+            parts=[TextPart(content='{"verdict": "fail", "rationale": "Bug found"}')],
+            usage=RequestUsage(input_tokens=1200, output_tokens=80),
+            provider_details={"cost": 0.0019},
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(dec_handler)) as client:
+        res_full = await evaluate_with_decisions(
+            contract,
+            case,
+            aggregator_backend="chat",
+            transport=DecisionTransport(cfg, client=client),
+            chat_aggregator_model="openai/gpt-4o-mini",
+            chat_model_override=FunctionModel(full_receipt_fn),
+        )
+    assert res_full.trace is not None
+    assert res_full.trace.node_traces[-1].cost_source == "provider_receipt"
+    assert res_full.trace.node_traces[-1].provider_cost_usd == pytest.approx(0.0040)
+    assert res_full.cost_summary["chat_calls"] == 2
+    assert res_full.cost_summary["by_source"]["provider_receipt"] == pytest.approx(0.0060)
+    assert res_full.cost_summary["by_source"]["catalog_estimate"] == pytest.approx(0.0)
+    assert res_full.cost_summary["recorded_cost_usd"] == pytest.approx(0.0060)
+    assert res_full.cost_summary["cost_usd"] == pytest.approx(0.0060)
+    assert res_full.cost_summary["cost_complete"] is True
+
+    # 2. Partial receipt across 2 attempts marks cost_complete=False without catalog double-counting
+    partial_calls = 0
+
+    def partial_receipt_fn(_msgs: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        nonlocal partial_calls
+        partial_calls += 1
+        if partial_calls == 1:
+            return ModelResponse(
+                parts=[TextPart(content="invalid json")],
+                usage=RequestUsage(input_tokens=1000, output_tokens=100),
+                provider_details={"cost": 0.0021},
+            )
+        return ModelResponse(
+            parts=[TextPart(content='{"verdict": "fail", "rationale": "Bug found"}')],
+            usage=RequestUsage(input_tokens=1200, output_tokens=80),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(dec_handler)) as client:
+        res_partial = await evaluate_with_decisions(
+            contract,
+            case,
+            aggregator_backend="chat",
+            transport=DecisionTransport(cfg, client=client),
+            chat_aggregator_model="openai/gpt-4o-mini",
+            chat_model_override=FunctionModel(partial_receipt_fn),
+        )
+    assert res_partial.cost_summary["by_source"]["provider_receipt"] == pytest.approx(0.0041)
+    assert res_partial.cost_summary["by_source"]["catalog_estimate"] == pytest.approx(0.0)
+    assert res_partial.cost_summary["cost_complete"] is False
+    assert res_partial.cost_summary["cost_usd"] is None
+
+    # 3. Unknown catalog price with no provider receipt marks cost_complete=False honestly
+    def unknown_price_fn(_msgs: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        return ModelResponse(
+            parts=[TextPart(content='{"verdict": "fail", "rationale": "Bug found"}')],
+            usage=RequestUsage(input_tokens=1000, output_tokens=80),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(dec_handler)) as client:
+        res_unknown = await evaluate_with_decisions(
+            contract,
+            case,
+            aggregator_backend="chat",
+            transport=DecisionTransport(cfg, client=client),
+            chat_aggregator_model="deepseek/deepseek-v4.1-flash",
+            chat_model_override=FunctionModel(unknown_price_fn),
+        )
+    assert res_unknown.trace is not None
+    assert res_unknown.trace.node_traces[-1].cost_source == "catalog_estimate"
+    assert res_unknown.cost_summary["by_source"]["catalog_estimate"] == pytest.approx(0.0)
+    assert res_unknown.cost_summary["cost_complete"] is False
+    assert res_unknown.cost_summary["cost_usd"] is None

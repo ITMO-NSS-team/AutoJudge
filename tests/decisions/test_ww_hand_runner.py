@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from autojudge.decisions.observability import decision_trace, score_langfuse_trace
@@ -21,6 +21,8 @@ from autojudge.model_connection import (
     chat_model_profile,
     chat_provider,
     is_custom_chat_gateway,
+    meta_reasoning_effort,
+    meta_reasoning_enabled,
     opencode_base_url,
     opencode_session_id,
 )
@@ -91,6 +93,19 @@ def test_opencode_go_and_jev_aliases_in_model_connection():
         }
     )
     assert jev_no_key.api_key is None
+
+    assert meta_reasoning_effort({"META_AGENT_REASONING": "low"}) == "low"
+    assert meta_reasoning_effort({"META_AGENT_REASONING": "off"}) is None
+    assert meta_reasoning_enabled({"META_AGENT_REASONING": "low"}) is True
+    assert chat_extra_settings({"META_AGENT_REASONING": "low"}) == {
+        "extra_body": {"reasoning": {"effort": "low"}}
+    }
+    assert chat_extra_settings(
+        {"OPENROUTER_BASE_URL": "https://openrouter.ai/api/v1", "META_AGENT_REASONING": "minimal"}
+    ) == {"extra_body": {"reasoning": {"effort": "minimal"}}}
+    assert chat_extra_settings(
+        {"OMNIROUTE_BASE_URL": "http://127.0.0.1:20128", "META_AGENT_REASONING": "minimal"}
+    ) == {"extra_body": {"reasoning": {"effort": "minimal"}}}
 
 
 def _write_synthetic_ww_dataset(root: Path) -> tuple[Path, Path]:
@@ -638,3 +653,110 @@ async def test_run_evaluation_hybrid_persists_instruction_patch(tmp_path: Path):
     assert saved["instruction_patch"]["additions"] == {
         "CAUSAL_CHECK": "Verify Coder step carefully."
     }
+
+
+@pytest.mark.asyncio
+async def test_run_evaluation_uncertain_retrieval_persists_telemetry(tmp_path: Path):
+    raw_dir, sum_dir = _write_synthetic_ww_dataset(tmp_path)
+    out_dir = tmp_path / "out_uncertain"
+
+    def planner_fn(_msgs: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        tool = info.output_tools[0]
+        return ModelResponse(
+            parts=[
+                ToolCallPart(
+                    tool_name=tool.name,
+                    args={
+                        "specialists": [
+                            {
+                                "name": "CAUSAL_CHECK",
+                                "question_kind": "noul",
+                                "refine_on_positive": False,
+                                "question": "Is there a causal bug?",
+                            },
+                            {
+                                "name": "STEP_CHECK",
+                                "question_kind": "choice",
+                                "target_id": "origin_event",
+                                "question": "Which step introduced the mistake?",
+                            },
+                        ]
+                    },
+                )
+            ]
+        )
+
+    def dec_handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        case_id = payload["state"]["case_id"]
+        answers: dict[str, Any] = {}
+        for qid, qspec in payload["questions"].items():
+            if qspec["type"] == "noul":
+                answers[qid] = {"type": "noul", "noul": 0.8}
+                continue
+            if case_id == "case-a":
+                base_probs = {"c_2": 0.55, "c_1": 0.40, "none": 0.05}
+            else:
+                base_probs = {"c_1": 0.90, "c_2": 0.05, "none": 0.05}
+            probs = {k: base_probs[k] for k in qspec["criteria"] if k in base_probs}
+            best = max(probs, key=lambda k: probs[k])
+            answers[qid] = {"type": "choice", "choice": best, "probabilities": probs}
+        return httpx.Response(
+            200,
+            json={
+                "model": payload["model"],
+                "answers": answers,
+                "usage": {"input_tokens": 100, "output_tokens": 2, "cost": 0.001},
+            },
+        )
+
+    chat_prompts: dict[str, str] = {}
+
+    def chat_fn(msgs: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
+        prompt_text = str(msgs[-1].parts[-1].content)
+        if "SUM_case-a_0" in prompt_text:
+            chat_prompts["case-a"] = prompt_text
+            verdict = {"mistake_step": 2, "mistake_agent": "Coder", "rationale": "Coder bug"}
+        else:
+            chat_prompts["case-b"] = prompt_text
+            verdict = {"mistake_step": 1, "mistake_agent": "Planner", "rationale": "Planner bug"}
+        return ModelResponse(parts=[TextPart(content=json.dumps(verdict))])
+
+    cfg = DecisionTransportConfig(endpoint="https://mock.local/decisions", model="mock-decision")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(dec_handler)) as client:
+        metrics = await run_evaluation(
+            summaries_dir=sum_dir,
+            raw_dir=raw_dir,
+            cohort="strict50",
+            planning_mode="shared",
+            aggregator="chat",
+            specialist_count=2,
+            retrieval_top_k=1,
+            retrieval_policy="uncertain",
+            retrieval_max_prob=0.65,
+            retrieval_min_margin=0.20,
+            output_dir=out_dir,
+            transport=DecisionTransport(cfg, client=client),
+            meta_model_override=FunctionModel(planner_fn),
+            chat_model_override=FunctionModel(chat_fn),
+        )
+
+    assert metrics["completed_cases"] == 2
+    assert metrics["joint_exact_accuracy"] == pytest.approx(1.0)
+    assert metrics["retrieval_triggered_cases"] == 1
+    assert metrics["avg_steps_read"] == pytest.approx(1.0)
+
+    assert "RAW_A_1" in chat_prompts["case-a"]
+    assert "RAW_B_0" not in chat_prompts["case-b"]
+    assert "RAW_B_1" not in chat_prompts["case-b"]
+
+    case_a_saved = json.loads((out_dir / "cases" / "case-a.json").read_text(encoding="utf-8"))
+    assert case_a_saved["retrieval"]["triggered"] is True
+    assert case_a_saved["retrieval"]["steps_read"] == ["message_2"]
+
+    case_b_saved = json.loads((out_dir / "cases" / "case-b.json").read_text(encoding="utf-8"))
+    assert case_b_saved["retrieval"]["triggered"] is False
+    assert case_b_saved["retrieval"]["steps_read"] == []
+
+    report_text = (out_dir / "REPORT.MD").read_text(encoding="utf-8")
+    assert "- Retrieval triggered: 1/2 (avg steps read: 1.00)" in report_text

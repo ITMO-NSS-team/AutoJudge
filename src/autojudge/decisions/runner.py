@@ -7,13 +7,16 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from autojudge.agent_pool import AgentPool
-from autojudge.meta_agents.base import DEFAULT_MODEL
 from autojudge.model_connection import DecisionTransportConfig
 from autojudge.pipeline.pipeline import Pipeline
 from autojudge.pipeline.pipeline_builder import PipelineBuilder
 from autojudge.pipeline.types import PipelineTrace
 
 from .contracts import (
+    DEFAULT_AGGREGATOR_BACKEND,
+    DEFAULT_DECISIONS_CHAT_MODEL,
+    DEFAULT_PLANNING_MODE,
+    DEFAULT_SPECIALIST_COUNT,
     FINAL_AGGREGATOR,
     DecisionPoolContract,
     EvaluationCase,
@@ -45,6 +48,7 @@ class DecisionRunResult(BaseModel):
     target_answers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     schema_adaptation: dict[str, Any] = Field(default_factory=dict)
     cost_summary: dict[str, Any] = Field(default_factory=dict)
+    retrieval_summary: dict[str, Any] | None = None
     contract_hash: str
     instruction_patch: TraceInstructionPatch | None = None
     trace: PipelineTrace | None = None
@@ -55,7 +59,7 @@ def build_adapted_plan(
     *,
     output_schema: str | dict[str, Any] | None = None,
     spec: EvaluationSpec | None = None,
-    aggregator_backend: Literal["decisions", "chat"] = "decisions",
+    aggregator_backend: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
     objective: str = "",
     taxonomy: str = "",
 ) -> AdaptedSchemaPlan:
@@ -79,11 +83,11 @@ async def prepare_decision_contract(
     spec: EvaluationSpec | None = None,
     taxonomy: str = "",
     objective: str = "",
-    planning_mode: Literal["shared", "hybrid", "per_trace", "direct"] = "shared",
-    aggregator_backend: Literal["decisions", "chat"] = "decisions",
-    specialist_count: int | None = None,
+    planning_mode: Literal["shared", "hybrid", "per_trace", "direct"] = DEFAULT_PLANNING_MODE,
+    aggregator_backend: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
+    specialist_count: int | None = DEFAULT_SPECIALIST_COUNT,
     max_specialists: int = 24,
-    meta_model: str = DEFAULT_MODEL,
+    meta_model: str = DEFAULT_DECISIONS_CHAT_MODEL,
     meta_model_override: Any = None,
     execution_policy: dict[str, Any] | None = None,
     trace_session_id: str | None = None,
@@ -147,18 +151,27 @@ def build_decision_pipeline(
     *,
     adapted_plan: AdaptedSchemaPlan | None = None,
     taxonomy: str = "",
-    aggregator_backend: Literal["decisions", "chat"] = "decisions",
+    aggregator_backend: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
     transport_config: DecisionTransportConfig | None = None,
     transport: DecisionTransport | None = None,
-    chat_aggregator_model: str = "google/gemini-2.5-flash",
+    chat_aggregator_model: str = DEFAULT_DECISIONS_CHAT_MODEL,
     chat_model_override: Any = None,
     raw_case: EvaluationCase | None = None,
     retrieval_top_k: int = 0,
+    retrieval_policy: Literal["always", "uncertain"] = "always",
+    retrieval_max_prob: float = 0.65,
+    retrieval_min_margin: float = 0.20,
     noul_threshold: float = 0.5,
     review_mode: Literal["none", "reviewed"] = "none",
 ) -> Pipeline:
     """Assemble a native AutoJudge DAG Pipeline from a verified DecisionPoolContract."""
     contract.verify()
+    if retrieval_top_k < 0:
+        raise ValueError(f"retrieval_top_k must be >= 0, got {retrieval_top_k}")
+    if not 0.0 <= retrieval_max_prob <= 1.0:
+        raise ValueError(f"retrieval_max_prob must be in [0.0, 1.0], got {retrieval_max_prob}")
+    if not 0.0 <= retrieval_min_margin <= 1.0:
+        raise ValueError(f"retrieval_min_margin must be in [0.0, 1.0], got {retrieval_min_margin}")
     resolved_config = transport_config or (transport.config if transport is not None else None)
     if resolved_config is None:
         resolved_config = DecisionTransportConfig.from_env()
@@ -200,6 +213,9 @@ def build_decision_pipeline(
                 transport_config=resolved_config,
                 noul_threshold=noul_threshold,
                 retrieval_top_k=retrieval_top_k,
+                retrieval_policy=retrieval_policy,
+                retrieval_max_prob=retrieval_max_prob,
+                retrieval_min_margin=retrieval_min_margin,
             )
         )
 
@@ -242,15 +258,18 @@ async def evaluate_with_decisions(
     *,
     adapted_plan: AdaptedSchemaPlan | None = None,
     taxonomy: str = "",
-    aggregator_backend: Literal["decisions", "chat"] = "decisions",
+    aggregator_backend: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
     transport_config: DecisionTransportConfig | None = None,
     transport: DecisionTransport | None = None,
-    adapter_model: str = DEFAULT_MODEL,
+    adapter_model: str = DEFAULT_DECISIONS_CHAT_MODEL,
     adapter_model_override: Any = None,
-    chat_aggregator_model: str = "google/gemini-2.5-flash",
+    chat_aggregator_model: str = DEFAULT_DECISIONS_CHAT_MODEL,
     chat_model_override: Any = None,
     raw_case: EvaluationCase | None = None,
     retrieval_top_k: int = 0,
+    retrieval_policy: Literal["always", "uncertain"] = "always",
+    retrieval_max_prob: float = 0.65,
+    retrieval_min_margin: float = 0.20,
     noul_threshold: float = 0.5,
     review_mode: Literal["none", "reviewed"] = "none",
     trace_session_id: str | None = None,
@@ -293,6 +312,9 @@ async def evaluate_with_decisions(
             chat_model_override=chat_model_override,
             raw_case=raw_case,
             retrieval_top_k=retrieval_top_k,
+            retrieval_policy=retrieval_policy,
+            retrieval_max_prob=retrieval_max_prob,
+            retrieval_min_margin=retrieval_min_margin,
             noul_threshold=noul_threshold,
             review_mode=review_mode,
         )
@@ -329,6 +351,7 @@ async def evaluate_with_decisions(
             target_answers=target_answers,
             schema_adaptation=schema_adaptation,
             cost_summary=cost_summary,
+            retrieval_summary=getattr(pipeline.runtime_context, "retrieval_summary", None),
             contract_hash=effective_contract.contract_hash,
             instruction_patch=patch,
             trace=pipeline.trace,

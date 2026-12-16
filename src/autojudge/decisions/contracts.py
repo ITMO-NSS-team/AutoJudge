@@ -12,6 +12,12 @@ NONE_OPTION_ID = "none"
 REJECT_CHOICE = "__reject__"
 FINAL_AGGREGATOR = "FINAL_AGGREGATOR"
 MAX_PATCH_ADDITION_CHARS = 12_000
+OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/v1/decisions"
+DEFAULT_DECISIONS_MODEL = "typesafe/jev-1.14"
+DEFAULT_DECISIONS_CHAT_MODEL = "deepseek/deepseek-v4.1-flash"
+DEFAULT_PLANNING_MODE: Literal["shared", "hybrid", "per_trace", "direct"] = "shared"
+DEFAULT_AGGREGATOR_BACKEND: Literal["decisions", "chat"] = "chat"
+DEFAULT_SPECIALIST_COUNT = 8
 
 
 class _StrictModel(BaseModel):

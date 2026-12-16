@@ -1,4 +1,4 @@
-"""Evaluate Who&When Hand summarized traces using Decision models + OpenCode Go."""
+"""Evaluate Who&When traces using the Decision-models pipeline (shared 8 Jev + chat/decisions)."""
 
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ from typing import Any, Literal
 from dotenv import load_dotenv
 
 from autojudge.decisions import (
+    DEFAULT_AGGREGATOR_BACKEND,
+    DEFAULT_DECISIONS_CHAT_MODEL,
+    DEFAULT_PLANNING_MODE,
+    DEFAULT_SPECIALIST_COUNT,
     DecisionPoolContract,
     DecisionTransport,
     DecisionTransportConfig,
@@ -38,7 +42,6 @@ from autojudge.decisions.normalization import (
     _extract_actor,
 )
 from autojudge.decisions.observability import score_langfuse_trace
-from autojudge.meta_agents.base import DEFAULT_MODEL
 from autojudge.model_connection import (
     omniroute_base_url,
     opencode_base_url,
@@ -51,12 +54,16 @@ from autojudge.utils.langfuse_utils import (
     setup_langfuse_instrumentation,
 )
 
+DEFAULT_CLEAN_DIR = Path(
+    r"C:\Users\r-ber\OneDrive\Documents\codegen-agent-eval-latest"
+    r"\traces\who_and_when\hand_crafted\clean"
+)
 DEFAULT_RAW_DIR = Path(
     r"C:\Users\r-ber\OneDrive\Documents\codegen-agent-eval-latest"
     r"\traces\who_and_when\hand_crafted\full"
 )
 DEFAULT_SUMMARIES_DIR = Path(r"C:\Users\r-ber\OneDrive\Documents\summaries\WW\hand")
-DEFAULT_OUTPUT_DIR = Path("results/ww-hand-summaries-decisions")
+DEFAULT_OUTPUT_DIR = Path("results/ww-hand-clean-decisions")
 
 WHO_AND_WHEN_SPEC = EvaluationSpec(
     benchmark_id="who_and_when",
@@ -457,7 +464,7 @@ def _env_readiness(
     chat_model = (
         (os.getenv("OPENCODE_MODEL") or "").strip()
         or (os.getenv("DEFAULT_META_MODEL") or "").strip()
-        or DEFAULT_MODEL
+        or DEFAULT_DECISIONS_CHAT_MODEL
     )
 
     decisions_cfg: DecisionTransportConfig | None = None
@@ -545,6 +552,8 @@ def _compute_subset_metrics(
     recorded_cost = 0.0
     cost_complete = True
     traced = 0
+    retrieval_triggered = 0
+    retrieval_steps_total = 0
 
     for item in cases:
         rec = by_id.get(item.case_id)
@@ -559,6 +568,12 @@ def _compute_subset_metrics(
 
         if rec.get("langfuse_trace_id"):
             traced += 1
+
+        retrieval = rec.get("retrieval")
+        if isinstance(retrieval, dict):
+            if retrieval.get("triggered"):
+                retrieval_triggered += 1
+            retrieval_steps_total += len(retrieval.get("steps_read") or [])
 
         scores = rec["scores"]
         a_ok = scores["agent_accuracy"]["value"] == 1.0
@@ -598,6 +613,10 @@ def _compute_subset_metrics(
         "recorded_cost_usd": recorded_cost,
         "cost_complete": cost_complete,
         "langfuse_traced_cases": traced,
+        "retrieval_triggered_cases": retrieval_triggered,
+        "avg_steps_read": (
+            retrieval_steps_total / retrieval_triggered if retrieval_triggered else 0.0
+        ),
     }
 
 
@@ -669,6 +688,11 @@ def _render_report(metrics: dict[str, Any]) -> str:
             f"- Langfuse session: `{metrics['langfuse_session_id']}` "
             f"(traced cases: {metrics.get('langfuse_traced_cases', 0)}/{n})"
         )
+    if metrics.get("retrieval_triggered_cases"):
+        lines.append(
+            f"- Retrieval triggered: {metrics['retrieval_triggered_cases']}/{n} "
+            f"(avg steps read: {metrics['avg_steps_read']:.2f})"
+        )
     if metrics.get("specialists"):
         specs_str = ", ".join(metrics["specialists"])
         lines.append(f"- Specialists ({len(metrics['specialists'])}): {specs_str}")
@@ -715,11 +739,14 @@ async def run_evaluation(
     summaries_dir: Path = DEFAULT_SUMMARIES_DIR,
     raw_dir: Path | None = None,
     clean_dir: Path | None = None,
-    cohort: CohortName = "strict50",
-    planning_mode: Literal["shared", "hybrid", "per_trace", "direct"] = "shared",
-    aggregator: Literal["decisions", "chat"] = "decisions",
-    specialist_count: int = 8,
+    cohort: CohortName = "all58",
+    planning_mode: Literal["shared", "hybrid", "per_trace", "direct"] = DEFAULT_PLANNING_MODE,
+    aggregator: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
+    specialist_count: int = DEFAULT_SPECIALIST_COUNT,
     retrieval_top_k: int = 0,
+    retrieval_policy: Literal["always", "uncertain"] = "always",
+    retrieval_max_prob: float = 0.65,
+    retrieval_min_margin: float = 0.20,
     concurrency: int = 2,
     limit: int | None = None,
     max_consecutive_errors: int = 3,
@@ -779,6 +806,10 @@ async def run_evaluation(
             "max_case_chars": max(char_counts),
             "estimated_meta_calls": est_meta,
             "estimated_decision_batches_min": len(run_cases) * min_batches_per_case,
+            "retrieval_top_k": retrieval_top_k,
+            "retrieval_policy": retrieval_policy,
+            "retrieval_max_prob": retrieval_max_prob,
+            "retrieval_min_margin": retrieval_min_margin,
             "readiness": readiness,
         }
 
@@ -808,6 +839,9 @@ async def run_evaluation(
         "aggregator": aggregator,
         "specialist_count": specialist_count,
         "retrieval_top_k": retrieval_top_k,
+        "retrieval_policy": retrieval_policy,
+        "retrieval_max_prob": retrieval_max_prob,
+        "retrieval_min_margin": retrieval_min_margin,
         "manifest_sha256": loaded.manifest_sha256,
         "case_ids": [c.case_id for c in loaded.cases],
         "langfuse_session_id": langfuse_session_id or default_session,
@@ -932,6 +966,9 @@ async def run_evaluation(
                             else None
                         ),
                         retrieval_top_k=retrieval_top_k,
+                        retrieval_policy=retrieval_policy,
+                        retrieval_max_prob=retrieval_max_prob,
+                        retrieval_min_margin=retrieval_min_margin,
                         trace_session_id=session_id,
                         trace_tags=trace_tags,
                     )
@@ -976,6 +1013,7 @@ async def run_evaluation(
                         "verdict": res.verdict,
                         "scores": scores,
                         "cost_summary": res.cost_summary,
+                        "retrieval": res.retrieval_summary,
                         "elapsed_seconds": perf_counter() - started,
                         "error": None,
                     }
@@ -998,6 +1036,7 @@ async def run_evaluation(
                         "verdict": None,
                         "scores": None,
                         "cost_summary": None,
+                        "retrieval": None,
                         "elapsed_seconds": perf_counter() - started,
                         "error": f"{type(exc).__name__}: {exc}",
                     }
@@ -1035,20 +1074,43 @@ def main() -> None:
     load_dotenv(override=False)
     setup_langfuse_instrumentation()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--summaries-dir", type=Path, default=DEFAULT_SUMMARIES_DIR)
-    parser.add_argument("--clean-dir", type=Path, default=None)
+    parser.add_argument(
+        "--clean-dir",
+        type=Path,
+        default=None,
+        help="Full raw trace directory (default primary input when --summaries-dir is omitted).",
+    )
+    parser.add_argument(
+        "--summaries-dir",
+        type=Path,
+        default=None,
+        help="Secondary experimental mode: pre-built step summaries directory.",
+    )
     parser.add_argument("--raw-dir", type=Path, default=None)
     parser.add_argument(
-        "--cohort", choices=["strict50", "all58", "strict", "all"], default="strict50"
+        "--cohort", choices=["strict50", "all58", "strict", "all"], default="all58"
     )
     parser.add_argument(
         "--planning-mode",
         choices=["shared", "hybrid", "per_trace", "direct"],
-        default="shared",
+        default=DEFAULT_PLANNING_MODE,
+        help="Primary default: shared; secondary experimental: hybrid, per_trace, direct.",
     )
-    parser.add_argument("--aggregator", choices=["decisions", "chat"], default="decisions")
-    parser.add_argument("--specialist-count", type=int, default=8)
+    parser.add_argument(
+        "--aggregator",
+        choices=["decisions", "chat"],
+        default=DEFAULT_AGGREGATOR_BACKEND,
+        help="Primary default: chat aggregator; fast/low-cost profile: decisions.",
+    )
+    parser.add_argument("--specialist-count", type=int, default=DEFAULT_SPECIALIST_COUNT)
     parser.add_argument("--retrieval-top-k", type=int, default=0)
+    parser.add_argument(
+        "--retrieval-policy",
+        choices=["always", "uncertain"],
+        default="always",
+    )
+    parser.add_argument("--retrieval-max-prob", type=float, default=0.65)
+    parser.add_argument("--retrieval-min-margin", type=float, default=0.20)
     parser.add_argument("--concurrency", type=int, default=2)
     parser.add_argument("--limit", type=int, default=None)
     parser.add_argument("--max-consecutive-errors", type=int, default=3)
@@ -1059,16 +1121,26 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
 
+    if args.clean_dir is None and args.summaries_dir is None:
+        clean_dir: Path | None = DEFAULT_CLEAN_DIR
+        summaries_dir = DEFAULT_SUMMARIES_DIR
+    else:
+        clean_dir = args.clean_dir
+        summaries_dir = args.summaries_dir or DEFAULT_SUMMARIES_DIR
+
     result = asyncio.run(
         run_evaluation(
-            summaries_dir=args.summaries_dir,
+            summaries_dir=summaries_dir,
             raw_dir=args.raw_dir,
-            clean_dir=args.clean_dir,
+            clean_dir=clean_dir,
             cohort=args.cohort,
             planning_mode=args.planning_mode,
             aggregator=args.aggregator,
             specialist_count=args.specialist_count,
             retrieval_top_k=args.retrieval_top_k,
+            retrieval_policy=args.retrieval_policy,
+            retrieval_max_prob=args.retrieval_max_prob,
+            retrieval_min_margin=args.retrieval_min_margin,
             concurrency=args.concurrency,
             limit=args.limit,
             max_consecutive_errors=args.max_consecutive_errors,

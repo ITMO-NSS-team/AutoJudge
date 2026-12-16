@@ -3,8 +3,14 @@
 from autojudge.model_connection import DecisionTransportConfig
 
 from .contracts import (
+    DEFAULT_AGGREGATOR_BACKEND,
+    DEFAULT_DECISIONS_CHAT_MODEL,
+    DEFAULT_DECISIONS_MODEL,
+    DEFAULT_PLANNING_MODE,
+    DEFAULT_SPECIALIST_COUNT,
     FINAL_AGGREGATOR,
     NONE_OPTION_ID,
+    OPENROUTER_DECISIONS_URL,
     REJECT_CHOICE,
     DecisionPoolContract,
     EvaluationCase,
@@ -55,7 +61,11 @@ from .scoring import aggregate_metric_scores, score_case_answers, validate_refer
 from .transport import BatchCallResult, BinaryAnswer, ChoiceAnswer, DecisionTransport
 
 __all__ = [
+    "DEFAULT_AGGREGATOR_BACKEND",
+    "DEFAULT_DECISIONS_CHAT_MODEL",
     "DEFAULT_DECISIONS_MODEL",
+    "DEFAULT_PLANNING_MODE",
+    "DEFAULT_SPECIALIST_COUNT",
     "FINAL_AGGREGATOR",
     "NONE_OPTION_ID",
     "OPENROUTER_DECISIONS_URL",

@@ -261,17 +261,19 @@ class Pipeline:
         return self.input_tokens + self.output_tokens
 
     def cost_summary(self) -> dict[str, Any]:
-        """Return exact Decision provider receipts plus Chat catalog estimates without double-counting."""
+        """Return exact provider receipts plus Chat catalog estimates without double-counting."""
         batches = list(self._batch_records.values())
         provider_cost = sum(float(batch.recorded_cost_usd) for batch in batches)
         cost_complete = all(bool(batch.cost_complete) for batch in batches)
         decision_attempts = sum(len(batch.attempts) or 1 for batch in batches)
 
+        receipt_node_ids: set[str] = set()
         if self._trace is not None:
             for nt in self._trace.node_traces:
+                if not nt.cost_complete:
+                    cost_complete = False
                 if nt.cost_source == "provider_receipt":
-                    if not nt.cost_complete:
-                        cost_complete = False
+                    receipt_node_ids.add(nt.node_id)
                     if (
                         nt.provider_cost_usd is not None
                         and not nt.metadata.get("batch_ids_recorded")
@@ -285,11 +287,13 @@ class Pipeline:
         for node in self.execution_order:
             if getattr(node, "is_decision_node", False):
                 continue
+            if node._usage is not None:
+                chat_calls += int(getattr(node._usage, "requests", 1) or 1)
+            if node.id in receipt_node_ids:
+                continue
             node_cost = node.cost
             chat_input += node_cost.input_price
             chat_output += node_cost.output_price
-            if node._usage is not None:
-                chat_calls += int(getattr(node._usage, "requests", 1) or 1)
 
         chat_cost = chat_input + chat_output
         recorded_cost = provider_cost + chat_cost

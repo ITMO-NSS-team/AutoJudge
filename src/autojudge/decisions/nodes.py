@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from jsonschema import Draft202012Validator
 from pydantic_ai import Agent, RunUsage
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openrouter import OpenRouterModel
+from pydantic_ai.providers.openrouter import OpenRouterProvider
 
 from autojudge.model_connection import (
     DecisionTransportConfig,
@@ -23,6 +27,7 @@ from autojudge.pipeline.node import AGENT_NODE_TEMPERATURE, AgentNode
 from autojudge.pipeline.types import NodeExecutionResult
 
 from .contracts import (
+    DEFAULT_DECISIONS_CHAT_MODEL,
     NONE_OPTION_ID,
     REJECT_CHOICE,
     EvaluationCase,
@@ -143,6 +148,25 @@ def _sum_run_usage(first: RunUsage | None, second: RunUsage | None) -> RunUsage 
     )
 
 
+def _extract_provider_receipt_cost(messages: list[ModelMessage]) -> tuple[float | None, bool]:
+    """Sum exact provider response cost receipts when returned (e.g., OpenRouter usage.cost)."""
+    responses = [msg for msg in messages if isinstance(msg, ModelResponse)]
+    if not responses:
+        return None, False
+    costs: list[float] = []
+    for resp in responses:
+        details = getattr(resp, "provider_details", None)
+        raw = details.get("cost") if isinstance(details, dict) else None
+        if raw is None or isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            continue
+        val = float(raw)
+        if math.isfinite(val) and val >= 0.0:
+            costs.append(val)
+    if not costs:
+        return None, False
+    return sum(costs), len(costs) == len(responses)
+
+
 def _event_candidates_map(
     case: EvaluationCase,
 ) -> tuple[TargetSpec, list[Candidate], dict[str, str]]:
@@ -171,6 +195,7 @@ class DecisionRuntimeContext:
     raw_case: EvaluationCase | None = None
     owns_transport: bool = False
     session: NodeSession | None = field(default=None, init=False, repr=False)
+    retrieval_summary: dict[str, Any] | None = field(default=None, init=False)
 
     def bind_session(self, session: NodeSession) -> None:
         self.session = session
@@ -258,31 +283,63 @@ class DecisionRuntimeContext:
                         if eid is not None and eid != NONE_OPTION_ID:
                             event_scores[eid] = max(event_scores.get(eid, 0.0), float(prob))
             if event_scores:
-                top_ids = [
-                    eid
-                    for eid, _ in sorted(event_scores.items(), key=lambda x: (-x[1], x[0]))[:max_k]
-                ]
-                steps_read = sorted(top_ids)
-                raw_by_id = {ev.id: ev.content for ev in self.raw_case.events}
-                enriched_events = [
-                    ev.model_copy(update={"content": raw_by_id[ev.id]})
-                    if ev.id in top_ids and ev.id in raw_by_id
-                    else ev
-                    for ev in active_case.events
-                ]
-                active_case = active_case.model_copy(update={"events": enriched_events})
-                base_state = DecisionTransport.build_case_state(active_case, taxonomy=self.taxonomy)
-                drill_questions = {node.name: node.build_question(active_case)[0] for node in nodes}
-                drill_answers, drill_batches = await transport.decide_batched(
-                    state=base_state,
-                    questions=drill_questions,
-                    stage=f"level{level_idx}_retrieval",
+                ranked = sorted(event_scores.items(), key=lambda x: (-x[1], x[0]))
+                p1 = float(ranked[0][1])
+                p2 = float(ranked[1][1]) if len(ranked) > 1 else 0.0
+                margin = p1 - p2
+
+                policy = (
+                    "uncertain"
+                    if any(n.retrieval_policy == "uncertain" for n in nodes)
+                    else "always"
                 )
-                for batch in drill_batches:
-                    pipeline.record_batch(batch)
-                    for qid in batch.question_ids:
-                        q_to_batch[qid] = batch
-                answers_map.update(drill_answers)
+                uncertain_nodes = [n for n in nodes if n.retrieval_policy == "uncertain"]
+                max_prob = max((n.retrieval_max_prob for n in uncertain_nodes), default=0.65)
+                min_margin = max((n.retrieval_min_margin for n in uncertain_nodes), default=0.20)
+                should_retrieve = policy == "always" or (p1 < max_prob) or (margin < min_margin)
+
+                self.retrieval_summary = {
+                    "policy": policy,
+                    "triggered": should_retrieve,
+                    "top1_event_id": ranked[0][0],
+                    "top1_prob": round(p1, 6),
+                    "top2_prob": round(p2, 6),
+                    "margin": round(margin, 6),
+                    "max_prob": max_prob,
+                    "min_margin": min_margin,
+                    "steps_read": [],
+                }
+
+                if should_retrieve:
+                    top_ids = [eid for eid, _ in ranked[:max_k]]
+                    steps_read = sorted(top_ids)
+                    self.retrieval_summary["steps_read"] = steps_read
+                    raw_by_id = {ev.id: ev.content for ev in self.raw_case.events}
+                    enriched_events = [
+                        ev.model_copy(update={"content": raw_by_id[ev.id]})
+                        if ev.id in top_ids and ev.id in raw_by_id
+                        else ev
+                        for ev in active_case.events
+                    ]
+                    active_case = active_case.model_copy(update={"events": enriched_events})
+                    # Propagate raw-step enrichments to downstream aggregators via runtime context.
+                    self.case = active_case
+                    base_state = DecisionTransport.build_case_state(
+                        active_case, taxonomy=self.taxonomy
+                    )
+                    drill_questions = {
+                        node.name: node.build_question(active_case)[0] for node in nodes
+                    }
+                    drill_answers, drill_batches = await transport.decide_batched(
+                        state=base_state,
+                        questions=drill_questions,
+                        stage=f"level{level_idx}_retrieval",
+                    )
+                    for batch in drill_batches:
+                        pipeline.record_batch(batch)
+                        for qid in batch.question_ids:
+                            q_to_batch[qid] = batch
+                    answers_map.update(drill_answers)
 
         # Optional triggered-only refine batch for positive noul specialists
         refine_questions: dict[str, dict[str, Any]] = {}
@@ -376,6 +433,9 @@ class DecisionSpecialistNode(AgentNode):
     transport_config: DecisionTransportConfig | None = field(default=None, kw_only=True)
     noul_threshold: float = field(default=0.5, kw_only=True)
     retrieval_top_k: int = field(default=0, kw_only=True)
+    retrieval_policy: Literal["always", "uncertain"] = field(default="always", kw_only=True)
+    retrieval_max_prob: float = field(default=0.65, kw_only=True)
+    retrieval_min_margin: float = field(default=0.20, kw_only=True)
     batch_enabled: bool = field(default=True, kw_only=True)
     use_tools: bool = field(default=False, init=False)
     is_decision_node: ClassVar[bool] = True
@@ -860,6 +920,7 @@ class DecisionAggregatorNode(AgentNode):
 class ChatAggregatorNode(AgentNode):
     """Chat LLM final aggregator synthesizing Decision findings with 1 bounded JSON repair."""
 
+    model: str = DEFAULT_DECISIONS_CHAT_MODEL
     adapted_plan: AdaptedSchemaPlan = field(kw_only=True)
     model_override: Any = field(default=None, kw_only=True)
     max_output_tokens: int = field(default=16000, kw_only=True)
@@ -872,17 +933,29 @@ class ChatAggregatorNode(AgentNode):
             api_key = self.api_key or chat_api_key()
             if not api_key:
                 raise RuntimeError("No API key provided")
-            model = OpenAIChatModel(
-                self.model,
-                provider=chat_provider(api_key),
-                profile=chat_model_profile(),
-                settings={
-                    "temperature": AGENT_NODE_TEMPERATURE,
-                    "max_tokens": self.max_output_tokens,
-                    "timeout": 180,
-                    **chat_extra_settings(),
-                },
-            )
+            provider = chat_provider(api_key)
+            settings: dict[str, Any] = {
+                "temperature": AGENT_NODE_TEMPERATURE,
+                "max_tokens": self.max_output_tokens,
+                "timeout": 180,
+                **chat_extra_settings(),
+            }
+            if isinstance(provider, OpenRouterProvider):
+                # OpenRouterModel captures usage.cost into ModelResponse.provider_details["cost"].
+                settings["openrouter_usage"] = {"include": True}
+                model = OpenRouterModel(
+                    self.model,
+                    provider=provider,
+                    profile=chat_model_profile(),
+                    settings=settings,
+                )
+            else:
+                model = OpenAIChatModel(
+                    self.model,
+                    provider=provider,
+                    profile=chat_model_profile(),
+                    settings=settings,
+                )
         agent = Agent(
             name=self.name,
             model=model,
@@ -892,6 +965,35 @@ class ChatAggregatorNode(AgentNode):
         )
         agent.instrument = True
         return agent
+
+    def _build_execution_result(
+        self,
+        *,
+        verdict: dict[str, Any],
+        usage: RunUsage | None,
+        messages: list[ModelMessage],
+        repairs: int,
+    ) -> NodeExecutionResult:
+        provider_cost, receipt_complete = _extract_provider_receipt_cost(messages)
+        if provider_cost is not None:
+            return NodeExecutionResult(
+                output=verdict,
+                usage=usage,
+                message_history=messages,
+                provider_cost_usd=provider_cost,
+                cost_complete=receipt_complete,
+                cost_source="provider_receipt",
+                metadata={"repairs": repairs},
+            )
+        catalog = self.estimate_catalog_cost(usage)
+        return NodeExecutionResult(
+            output=verdict,
+            usage=usage,
+            message_history=messages,
+            cost_complete=catalog is not None,
+            cost_source="catalog_estimate",
+            metadata={"repairs": repairs},
+        )
 
     def _validate_verdict(self, raw_output: Any) -> dict[str, Any]:
         verdict = _parse_json_reply(raw_output)
@@ -939,12 +1041,11 @@ class ChatAggregatorNode(AgentNode):
 
         try:
             verdict = self._validate_verdict(first_res.output)
-            return NodeExecutionResult(
-                output=verdict,
+            return self._build_execution_result(
+                verdict=verdict,
                 usage=usage1,
-                message_history=messages,
-                cost_source="catalog_estimate",
-                metadata={"repairs": 0},
+                messages=messages,
+                repairs=0,
             )
         except VerdictError as err:
             previous = (
@@ -966,10 +1067,9 @@ class ChatAggregatorNode(AgentNode):
                 verdict = self._validate_verdict(second_res.output)
             except VerdictError as err2:
                 raise VerdictError(f"{err2} (still invalid after one repair attempt)") from None
-            return NodeExecutionResult(
-                output=verdict,
+            return self._build_execution_result(
+                verdict=verdict,
                 usage=combined_usage,
-                message_history=messages,
-                cost_source="catalog_estimate",
-                metadata={"repairs": 1},
+                messages=messages,
+                repairs=1,
             )

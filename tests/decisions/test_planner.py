@@ -237,9 +237,16 @@ async def test_planner_bounds_oversized_raw_trace():
     assert prompt_obj["planning_mode"] == "shared"
     assert '"shared" or "hybrid"' in planner._get_system_prompt()
     assert "domain-agnostic" in planner._get_system_prompt()
-    assert prompt_obj["case"]["truncated_for_planning"] is True
+    assert prompt_obj["case"]["schema_only_for_shared_planning"] is True
     assert prompt_obj["case"]["event_count"] == 40
-    assert len(captured_prompts[0]) < 30_000
+    assert "Resolve repository issue" not in captured_prompts[0]
+    assert "step 0" not in captured_prompts[0]
+
+    await planner.create_contract(case, adapted, planning_mode="per_trace")
+    per_trace_prompt = json.loads(captured_prompts[1])
+    assert per_trace_prompt["case"]["truncated_for_planning"] is True
+    assert per_trace_prompt["case"]["event_count"] == 40
+    assert len(captured_prompts[1]) < 30_000
     adapter = TraceInstructionAdapter(model_override=FunctionModel(planner_fn))
     assert "350" in adapter._get_system_prompt()
     assert planner.max_tokens == 16000
@@ -294,3 +301,45 @@ async def test_planner_repairs_specialist_count_mismatch_once():
     )
     with pytest.raises(PlanGenerationError, match="Expected 2 specialists, got 3"):
         await bad_planner.create_contract(case, adapted, planning_mode="per_trace")
+
+
+@pytest.mark.asyncio
+async def test_planner_repairs_missing_target_choice_specialist():
+    case = normalize_trace(
+        "c-target-choice",
+        "Check bug",
+        [{"id": 1, "agent": "Coder", "content": "wrote bug"}],
+    )
+    adapted = adapt_output_schema(_schema(), aggregator_backend="decisions")
+    noul_only = [
+        {"name": "CHECK_A", "question_kind": "noul", "question": "Check A?"},
+        {"name": "CHECK_B", "question_kind": "noul", "question": "Check B?"},
+    ]
+    with_choice = [
+        {"name": "CHECK_A", "question_kind": "noul", "question": "Check A?"},
+        {
+            "name": "STEP_CHECK",
+            "question_kind": "choice",
+            "target_id": "origin_event",
+            "question": "Which step?",
+        },
+    ]
+
+    attempts = 0
+
+    def repair_fn(_msgs: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        nonlocal attempts
+        attempts += 1
+        tool = info.output_tools[0]
+        specs = noul_only if attempts == 1 else with_choice
+        return ModelResponse(
+            parts=[ToolCallPart(tool_name=tool.name, args={"specialists": specs})]
+        )
+
+    planner = DecisionPoolPlanner(specialist_count=2, model_override=FunctionModel(repair_fn))
+    contract = await planner.create_contract(case, adapted, planning_mode="shared")
+    assert attempts == 2
+    assert any(
+        s.question_kind == "choice" and s.target_id == "origin_event"
+        for s in contract.specialists
+    )

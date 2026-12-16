@@ -106,33 +106,44 @@ class UsageTrackingMixin:
         """Total tokens (input + output) from last run."""
         return self.input_tokens + self.output_tokens
 
-    @property
-    def cost(self) -> CostBreakdown:
-        """Cost breakdown for last run."""
-        if self._usage is None:
+    def estimate_catalog_cost(
+        self, usage: Optional[RunUsage] = None
+    ) -> Optional[CostBreakdown]:
+        """Estimate token cost from genai-prices; return None if catalog pricing is unavailable."""
+        active_usage = self._usage if usage is None else usage
+        if active_usage is None:
             return CostBreakdown(input_price=0.0, output_price=0.0, total_price=0.0)
 
-        try:
-            input_tok = getattr(self._usage, "input_tokens", 0)
-            output_tok = getattr(self._usage, "output_tokens", 0)
+        input_tok = getattr(active_usage, "input_tokens", 0) or 0
+        output_tok = getattr(active_usage, "output_tokens", 0) or 0
+        if input_tok == 0 and output_tok == 0:
+            return CostBreakdown(input_price=0.0, output_price=0.0, total_price=0.0)
 
-            usage = Usage(
-                input_tokens=input_tok,
-                output_tokens=output_tok,
+        parts = self.model.split("/", 1)
+        if len(parts) != 2:
+            logger.debug(
+                f"Could not calculate price for model {self.model}: missing provider prefix"
             )
+            return None
 
-            provider_id = self.model.split("/")[0]  # type: ignore
-            model = self.model.split("/")[1]  # type: ignore
-
-            price_data = calc_price(usage, model_ref=model, provider_id=provider_id)
-
+        try:
+            price_data = calc_price(
+                Usage(input_tokens=input_tok, output_tokens=output_tok),
+                model_ref=parts[1],
+                provider_id=parts[0],
+            )
             return CostBreakdown(
                 input_price=float(price_data.input_price),
                 output_price=float(price_data.output_price),
-                total_price=float(price_data.input_price)
-                + float(price_data.output_price),
+                total_price=float(price_data.input_price) + float(price_data.output_price),
             )
-
         except Exception as e:
             logger.debug(f"Could not calculate price for model {self.model}: {e}")
-            return CostBreakdown(input_price=0.0, output_price=0.0, total_price=0.0)
+            return None
+
+    @property
+    def cost(self) -> CostBreakdown:
+        """Cost breakdown for last run."""
+        return self.estimate_catalog_cost() or CostBreakdown(
+            input_price=0.0, output_price=0.0, total_price=0.0
+        )
