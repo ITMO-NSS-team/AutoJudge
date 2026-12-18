@@ -2,6 +2,11 @@
 
 from autojudge.model_connection import DecisionTransportConfig
 
+from .benchmarks import (
+    load_benchmark_chat_schema,
+    load_benchmark_spec,
+    load_benchmark_taxonomy,
+)
 from .contracts import (
     DEFAULT_AGGREGATOR_BACKEND,
     DEFAULT_DECISIONS_CHAT_MODEL,
@@ -102,6 +107,9 @@ __all__ = [
     "candidates_for",
     "direct_decision_contract",
     "evaluate_with_decisions",
+    "load_benchmark_chat_schema",
+    "load_benchmark_spec",
+    "load_benchmark_taxonomy",
     "normalize_trace",
     "normalize_who_and_when_row",
     "prepare_decision_contract",

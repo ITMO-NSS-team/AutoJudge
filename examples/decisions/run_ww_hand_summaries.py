@@ -26,12 +26,11 @@ from autojudge.decisions import (
     DecisionTransport,
     DecisionTransportConfig,
     EvaluationCase,
-    EvaluationSpec,
     EvidenceEvent,
-    MetricSpec,
     ReferenceCase,
-    TargetSpec,
     evaluate_with_decisions,
+    load_benchmark_chat_schema,
+    load_benchmark_spec,
     normalize_who_and_when_row,
     prepare_decision_contract,
     score_case_answers,
@@ -65,66 +64,8 @@ DEFAULT_RAW_DIR = Path(
 DEFAULT_SUMMARIES_DIR = Path(r"C:\Users\r-ber\OneDrive\Documents\summaries\WW\hand")
 DEFAULT_OUTPUT_DIR = Path("results/ww-hand-clean-decisions")
 
-WHO_AND_WHEN_SPEC = EvaluationSpec(
-    benchmark_id="who_and_when",
-    taxonomy=(
-        "Identify the first message containing the decisive causal mistake in a failed "
-        "multi-agent attempt. Distinguish the originating mistake from later reports, "
-        "repetitions, and symptoms."
-    ),
-    targets=[
-        TargetSpec(
-            id="origin_event",
-            question=(
-                "Which message first contains the decisive mistake that caused "
-                "the failed attempt?"
-            ),
-            source="events",
-            cardinality="one",
-            allow_none=False,
-        )
-    ],
-    metrics=[
-        MetricSpec(
-            id="agent_accuracy",
-            target="origin_event",
-            kind="exact",
-            projection="actor",
-            label="agent",
-        ),
-        MetricSpec(
-            id="step_accuracy",
-            target="origin_event",
-            kind="exact",
-            projection="index",
-            label="step",
-        ),
-    ],
-)
-
-CHAT_VERDICT_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "required": ["mistake_step", "mistake_agent", "rationale"],
-    "properties": {
-        "mistake_step": {
-            "type": "integer",
-            "minimum": 1,
-            "description": (
-                "1-based event index matching events[].index (1..N), NOT 0-based source_step."
-            ),
-        },
-        "mistake_agent": {
-            "type": "string",
-            "description": "Exact actor name from events[mistake_step - 1].actor.",
-        },
-        "rationale": {
-            "type": "string",
-            "description": (
-                "Concise 1-3 sentence explanation of why this event is the originating mistake."
-            ),
-        },
-    },
-}
+WHO_AND_WHEN_SPEC = load_benchmark_spec("who_and_when")
+CHAT_VERDICT_SCHEMA: dict[str, Any] = load_benchmark_chat_schema("who_and_when")
 
 
 CohortName = Literal["strict50", "all58", "strict", "all"]
