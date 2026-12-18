@@ -204,6 +204,14 @@ class DecisionPoolPlanner(BaseMetaAgent):
                         "At least one specialist must use question_kind='choice' "
                         "with a declared target_id"
                     )
+                normalized_questions = [
+                    " ".join(spec.question.lower().split()) for spec in specialists
+                ]
+                if len(normalized_questions) != len(set(normalized_questions)):
+                    raise ValueError(
+                        "Each specialist must have a unique, non-duplicate question "
+                        "covering a distinct failure aspect"
+                    )
                 return DecisionPoolContract(
                     planning_mode=planning_mode,
                     specialists=specialists,
