@@ -1,4 +1,4 @@
-"""Tests for DecisionPoolContract SHA-256 integrity, planner, and hybrid adapter."""
+"""Tests for DecisionPoolContract SHA-256 integrity and planner."""
 
 from __future__ import annotations
 
@@ -11,14 +11,11 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from autojudge.decisions.contracts import (
     DecisionPoolContract,
     SpecialistSpec,
-    TraceInstructionPatch,
-    apply_instruction_patch,
 )
 from autojudge.decisions.normalization import normalize_trace
 from autojudge.decisions.planner import (
     DecisionPoolPlanner,
     PlanGenerationError,
-    TraceInstructionAdapter,
     _planner_case_view,
     direct_decision_contract,
 )
@@ -73,7 +70,7 @@ async def test_planner_creates_verified_contract_and_detects_tampering():
         )
 
     planner = DecisionPoolPlanner(specialist_count=2, model_override=FunctionModel(planner_fn))
-    contract = await planner.create_contract(case, adapted, planning_mode="hybrid")
+    contract = await planner.create_contract(case, adapted, planning_mode="shared")
     assert len(contract.specialists) == 2
     assert len(contract.contract_hash) == 64
     contract.verify()
@@ -94,83 +91,6 @@ async def test_planner_creates_verified_contract_and_detects_tampering():
     )
     with pytest.raises(ValueError, match="modified after hashing"):
         tampered.verify()
-
-
-@pytest.mark.asyncio
-async def test_trace_instruction_adapter_validates_repairs_and_rejects():
-    case = normalize_trace(
-        "c2",
-        "Check refunds",
-        [{"id": 1, "agent": "Coder", "content": "filtered paid only"}],
-    )
-    adapted = adapt_output_schema(_schema(), aggregator_backend="decisions")
-    base = DecisionPoolContract(
-        planning_mode="hybrid",
-        specialists=[
-            SpecialistSpec(
-                name="SPEC_CHECK", question="Did agent miss a rule?", question_kind="noul"
-            ),
-            SpecialistSpec(
-                name="STEP_CHECK",
-                question="Which event failed?",
-                question_kind="choice",
-                target_id="origin_event",
-            ),
-        ],
-        targets=adapted.targets,
-        output_schema=adapted.original_schema,
-        adapted_schema=adapted.adapted_schema,
-    )
-
-    # Rejects unknown slots or >12000 chars
-    with pytest.raises(ValueError, match="Unknown instruction slot"):
-        apply_instruction_patch(
-            base,
-            TraceInstructionPatch(contract_hash=base.contract_hash, additions={"UNKNOWN": "note"}),
-        )
-    with pytest.raises(ValueError, match="exceeds 12000"):
-        TraceInstructionPatch(
-            contract_hash=base.contract_hash, additions={"SPEC_CHECK": "x" * 12001}
-        )
-
-    # Repair succeeds on 2nd attempt
-    attempts = 0
-
-    def repair_fn(_msgs: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        nonlocal attempts
-        attempts += 1
-        tool = info.output_tools[0]
-        if attempts == 1:
-            args = {"contract_hash": "wrong-hash", "additions": {"SPEC_CHECK": "Focus on refunds"}}
-        else:
-            args = {
-                "contract_hash": base.contract_hash,
-                "additions": {"SPEC_CHECK": "Focus on refunds"},
-            }
-        return ModelResponse(parts=[ToolCallPart(tool_name=tool.name, args=args)])
-
-    adapter = TraceInstructionAdapter(model_override=FunctionModel(repair_fn))
-    patched, patch = await adapter.adapt_for_trace(base, case)
-    assert attempts == 2
-    assert patch.additions == {"SPEC_CHECK": "Focus on refunds"}
-    assert "Focus on refunds" in patched.specialists[0].question
-    patched.verify()
-
-    # Second failure raises PlanGenerationError
-    def always_bad(_msgs: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        tool = info.output_tools[0]
-        return ModelResponse(
-            parts=[
-                ToolCallPart(
-                    tool_name=tool.name,
-                    args={"contract_hash": base.contract_hash, "additions": {"BAD_SLOT": "nope"}},
-                )
-            ]
-        )
-
-    bad_adapter = TraceInstructionAdapter(model_override=FunctionModel(always_bad))
-    with pytest.raises(PlanGenerationError, match="after one repair attempt"):
-        await bad_adapter.adapt_for_trace(base, case)
 
 
 def test_direct_decision_contract_has_zero_specialists():
@@ -235,7 +155,7 @@ async def test_planner_bounds_oversized_raw_trace():
     assert len(contract.specialists) == 2
     prompt_obj = json.loads(captured_prompts[0])
     assert prompt_obj["planning_mode"] == "shared"
-    assert '"shared" or "hybrid"' in planner._get_system_prompt()
+    assert '"shared"' in planner._get_system_prompt()
     assert "domain-agnostic" in planner._get_system_prompt()
     assert prompt_obj["case"]["schema_only_for_shared_planning"] is True
     assert prompt_obj["case"]["event_count"] == 40
@@ -247,10 +167,7 @@ async def test_planner_bounds_oversized_raw_trace():
     assert per_trace_prompt["case"]["truncated_for_planning"] is True
     assert per_trace_prompt["case"]["event_count"] == 40
     assert len(captured_prompts[1]) < 30_000
-    adapter = TraceInstructionAdapter(model_override=FunctionModel(planner_fn))
-    assert "350" in adapter._get_system_prompt()
     assert planner.max_tokens == 16000
-    assert adapter.max_tokens == 8192
 
 
 @pytest.mark.asyncio

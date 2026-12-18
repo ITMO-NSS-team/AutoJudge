@@ -1,4 +1,4 @@
-"""Meta-agent planners and per-trace instruction adapters for Decision pools."""
+"""Meta-agent planners for Decision pools."""
 
 from __future__ import annotations
 
@@ -14,15 +14,11 @@ from .contracts import (
     DecisionPoolContract,
     EvaluationCase,
     SpecialistSpec,
-    TraceInstructionPatch,
-    apply_instruction_patch,
-    instruction_slots,
 )
 from .prompts import load_prompt
 from .schema_adapter import AdaptedSchemaPlan
 
 PLANNER_PROMPT_VERSION = "decision-pool-v1"
-ADAPTER_PROMPT_VERSION = "trace-adapter-v1"
 
 
 def _planner_case_view(
@@ -69,7 +65,7 @@ def _planner_case_view(
 
 
 def _shared_case_schema_view(case: EvaluationCase) -> dict[str, Any]:
-    """Return structural case metadata only so shared/hybrid planners never leak trace #1."""
+    """Return structural case metadata only so shared planners never leak trace #1."""
     event_fields = sorted(
         {key for ev in case.events[:5] for key in ev.model_dump(mode="json").keys()}
     )
@@ -84,7 +80,7 @@ def _shared_case_schema_view(case: EvaluationCase) -> dict[str, Any]:
 
 
 class PlanGenerationError(RuntimeError):
-    """Raised when Meta LLM planning or instruction patching fails validation."""
+    """Raised when Meta LLM planning fails validation."""
 
 
 class _PlannerOutput(BaseModel):
@@ -139,7 +135,7 @@ class DecisionPoolPlanner(BaseMetaAgent):
         adapted_plan: AdaptedSchemaPlan,
         *,
         taxonomy: str = "",
-        planning_mode: Literal["shared", "hybrid", "per_trace", "direct"] = "shared",
+        planning_mode: Literal["shared", "per_trace", "direct"] = "shared",
         specialist_count: int | None = None,
         execution_policy: dict[str, Any] | None = None,
     ) -> DecisionPoolContract:
@@ -154,7 +150,7 @@ class DecisionPoolPlanner(BaseMetaAgent):
         self._usage = None
         case_view = (
             _shared_case_schema_view(case)
-            if planning_mode in {"shared", "hybrid"}
+            if planning_mode == "shared"
             else _planner_case_view(case)
         )
 
@@ -222,91 +218,6 @@ class DecisionPoolPlanner(BaseMetaAgent):
                     first_error = str(exc)
                     continue
                 raise PlanGenerationError(f"Invalid generated pool contract: {exc}") from exc
-        raise AssertionError("Unreachable")
-
-
-class TraceInstructionAdapter(BaseMetaAgent):
-    """Supply trace-specific instruction clarifications for a frozen DecisionPoolContract."""
-
-    def __init__(
-        self,
-        model: str = DEFAULT_MODEL,
-        temperature: float = 0.0,
-        max_tokens: int = 8192,
-        timeout: int = 120,
-        retries: int = 1,
-        *,
-        model_override: Any = None,
-    ) -> None:
-        super().__init__(
-            model=model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            timeout=timeout,
-            retries=retries,
-            model_override=model_override,
-        )
-
-    def _get_system_prompt(self) -> str:
-        return load_prompt("ADAPTER.MD", prompt_version=ADAPTER_PROMPT_VERSION)
-
-    def _get_output_type(self) -> type[TraceInstructionPatch]:
-        return TraceInstructionPatch
-
-    @property
-    def last_usage(self) -> RunUsage | None:
-        return self._usage
-
-    async def adapt_for_trace(
-        self,
-        contract: DecisionPoolContract,
-        case: EvaluationCase,
-    ) -> tuple[DecisionPoolContract, TraceInstructionPatch]:
-        """Apply trace clarifications with at most one bounded structural repair."""
-        contract.verify()
-        self._usage = None
-        allowed_slots = sorted(instruction_slots(contract))
-        case_view = _planner_case_view(case)
-
-        prompt_payload = {
-            "prompt_version": ADAPTER_PROMPT_VERSION,
-            "contract_hash": contract.contract_hash,
-            "allowed_slots": allowed_slots,
-            "specialists": [
-                {
-                    "name": spec.name,
-                    "question_kind": spec.question_kind,
-                    "question": spec.question,
-                }
-                for spec in contract.specialists
-            ],
-            "case": case_view,
-        }
-        base_prompt = json.dumps(prompt_payload, ensure_ascii=False)
-
-        first_error: str | None = None
-        for attempt in range(2):
-            prompt = (
-                base_prompt
-                if attempt == 0
-                else (
-                    f"{base_prompt}\n\nYour previous patch was rejected: {first_error}\n"
-                    "Return a valid TraceInstructionPatch using exact "
-                    f"contract_hash={contract.contract_hash!r} "
-                    f"and keys only from {allowed_slots}."
-                )
-            )
-            try:
-                patch = TraceInstructionPatch.model_validate(await self._run_agent(prompt))
-                patched = apply_instruction_patch(contract, patch)
-                return patched, patch
-            except Exception as exc:
-                if attempt == 0:
-                    first_error = str(exc)
-                    continue
-                raise PlanGenerationError(
-                    f"Trace instruction patch invalid after one repair attempt: {exc}"
-                ) from exc
         raise AssertionError("Unreachable")
 
 

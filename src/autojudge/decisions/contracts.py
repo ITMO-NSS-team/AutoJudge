@@ -11,11 +11,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 NONE_OPTION_ID = "none"
 REJECT_CHOICE = "__reject__"
 FINAL_AGGREGATOR = "FINAL_AGGREGATOR"
-MAX_PATCH_ADDITION_CHARS = 12_000
 OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/v1/decisions"
 DEFAULT_DECISIONS_MODEL = "typesafe/jev-1.14"
 DEFAULT_DECISIONS_CHAT_MODEL = "deepseek/deepseek-v4.1-flash"
-DEFAULT_PLANNING_MODE: Literal["shared", "hybrid", "per_trace", "direct"] = "shared"
+DEFAULT_PLANNING_MODE: Literal["shared", "per_trace", "direct"] = "shared"
 DEFAULT_AGGREGATOR_BACKEND: Literal["decisions", "chat"] = "chat"
 DEFAULT_SPECIALIST_COUNT = 8
 
@@ -207,7 +206,7 @@ class DecisionPoolContract(_StrictModel):
     """Tamper-evident pool definition shared across traces or adapted per trace."""
 
     version: Literal[1] = 1
-    planning_mode: Literal["shared", "hybrid", "per_trace", "direct"]
+    planning_mode: Literal["shared", "per_trace", "direct"]
     specialists: list[SpecialistSpec] = Field(default_factory=list)
     targets: list[TargetSpec] = Field(min_length=1)
     output_schema: dict[str, Any] | None = None
@@ -255,58 +254,6 @@ class DecisionPoolContract(_StrictModel):
     def verify(self) -> None:
         if self.digest() != self.contract_hash:
             raise ValueError("DecisionPoolContract was modified after hashing")
-
-
-class TraceInstructionPatch(_StrictModel):
-    """Strictly scoped per-trace question clarifications for hybrid planning."""
-
-    contract_hash: str = Field(min_length=1)
-    additions: dict[str, str] = Field(default_factory=dict, max_length=256)
-
-    @model_validator(mode="after")
-    def validate_additions(self) -> TraceInstructionPatch:
-        for slot, text in self.additions.items():
-            if not text.strip():
-                raise ValueError(f"Instruction addition for {slot!r} must be non-blank")
-            if len(text) > MAX_PATCH_ADDITION_CHARS:
-                raise ValueError(
-                    f"Instruction addition for {slot!r} exceeds {MAX_PATCH_ADDITION_CHARS} chars"
-                )
-        return self
-
-
-def instruction_slots(contract: DecisionPoolContract) -> set[str]:
-    return {spec.name for spec in contract.specialists}
-
-
-def apply_instruction_patch(
-    contract: DecisionPoolContract, patch: TraceInstructionPatch
-) -> DecisionPoolContract:
-    """Append verified trace-specific clarifications without changing pool structure."""
-    contract.verify()
-    if patch.contract_hash != contract.contract_hash:
-        raise ValueError("Instruction patch contract_hash mismatch")
-    allowed = instruction_slots(contract)
-    unknown = [slot for slot in patch.additions if slot not in allowed]
-    if unknown:
-        raise ValueError(f"Unknown instruction slot(s): {unknown}")
-
-    updated = []
-    for spec in contract.specialists:
-        addition = patch.additions.get(spec.name)
-        if addition is not None:
-            clarified = (
-                spec.question
-                + "\nTRACE-SPECIFIC CLARIFICATION (base criteria remain mandatory):\n"
-                + addition
-            )
-            updated.append(spec.model_copy(update={"question": clarified}))
-        else:
-            updated.append(spec)
-
-    data = contract.model_dump(mode="json", exclude={"contract_hash"})
-    data["specialists"] = [s.model_dump(mode="json") for s in updated]
-    return DecisionPoolContract.model_validate(data)
 
 
 class SpecialistDecisionFinding(_StrictModel):

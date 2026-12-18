@@ -616,7 +616,6 @@ def test_decisions_exports_and_final_contour_defaults(monkeypatch: pytest.Monkey
 
     eval_params = inspect.signature(evaluate_with_decisions).parameters
     assert eval_params["aggregator_backend"].default == "chat"
-    assert eval_params["adapter_model"].default == "deepseek/deepseek-v4.1-flash"
     assert eval_params["chat_aggregator_model"].default == "deepseek/deepseek-v4.1-flash"
 
     for var in (

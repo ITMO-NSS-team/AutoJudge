@@ -152,22 +152,6 @@ def _planner_model() -> FunctionModel:
     return FunctionModel(respond)
 
 
-def _adapter_model(contract_hash: str) -> FunctionModel:
-    def respond(_messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        tool = info.output_tools[0]
-        args = {
-            "contract_hash": contract_hash,
-            "additions": {
-                "SPEC_OMISSION_CHECK": (
-                    "Pay particular attention to refunded order handling and subtraction."
-                ),
-            },
-        }
-        return ModelResponse(parts=[ToolCallPart(tool_name=tool.name, args=args)])
-
-    return FunctionModel(respond)
-
-
 def _chat_aggregator_model() -> FunctionModel:
     def respond(_messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
         verdict = {
@@ -281,7 +265,7 @@ async def run_demo() -> None:
         case,
         output_schema=OUTPUT_SCHEMA,
         taxonomy=TAXONOMY,
-        planning_mode="hybrid",
+        planning_mode="shared",
         aggregator_backend="decisions",
         meta_model_override=_planner_model(),
     )
@@ -296,7 +280,6 @@ async def run_demo() -> None:
             taxonomy=TAXONOMY,
             aggregator_backend="decisions",
             transport=transport,
-            adapter_model_override=_adapter_model(contract.contract_hash),
         )
 
         chat_result = await evaluate_with_decisions(
@@ -305,7 +288,6 @@ async def run_demo() -> None:
             taxonomy=TAXONOMY,
             aggregator_backend="chat",
             transport=transport,
-            adapter_model_override=_adapter_model(contract.contract_hash),
             chat_model_override=_chat_aggregator_model(),
         )
 

@@ -22,9 +22,6 @@ from .contracts import (
     SpecialistDecisionFinding,
     SpecialistSpec,
     TargetSpec,
-    TraceInstructionPatch,
-    apply_instruction_patch,
-    instruction_slots,
 )
 from .nodes import (
     ChatAggregatorNode,
@@ -37,7 +34,6 @@ from .normalization import normalize_trace, normalize_who_and_when_row
 from .planner import (
     DecisionPoolPlanner,
     PlanGenerationError,
-    TraceInstructionAdapter,
     direct_decision_contract,
 )
 from .runner import (
@@ -96,20 +92,16 @@ __all__ = [
     "SpecialistDecisionFinding",
     "SpecialistSpec",
     "TargetSpec",
-    "TraceInstructionAdapter",
-    "TraceInstructionPatch",
     "VerdictError",
     "adapt_evaluation_spec",
     "adapt_output_schema",
     "aggregate_metric_scores",
-    "apply_instruction_patch",
     "assemble_verdict",
     "build_adapted_plan",
     "build_decision_pipeline",
     "candidates_for",
     "direct_decision_contract",
     "evaluate_with_decisions",
-    "instruction_slots",
     "normalize_trace",
     "normalize_who_and_when_row",
     "prepare_decision_contract",

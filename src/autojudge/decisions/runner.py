@@ -21,7 +21,6 @@ from .contracts import (
     DecisionPoolContract,
     EvaluationCase,
     EvaluationSpec,
-    TraceInstructionPatch,
 )
 from .nodes import (
     ChatAggregatorNode,
@@ -30,7 +29,7 @@ from .nodes import (
     DecisionSpecialistNode,
 )
 from .observability import decision_trace
-from .planner import DecisionPoolPlanner, TraceInstructionAdapter, direct_decision_contract
+from .planner import DecisionPoolPlanner, direct_decision_contract
 from .schema_adapter import (
     AdaptedSchemaPlan,
     FieldBinding,
@@ -50,7 +49,6 @@ class DecisionRunResult(BaseModel):
     cost_summary: dict[str, Any] = Field(default_factory=dict)
     retrieval_summary: dict[str, Any] | None = None
     contract_hash: str
-    instruction_patch: TraceInstructionPatch | None = None
     trace: PipelineTrace | None = None
     langfuse_trace_id: str | None = None
 
@@ -83,7 +81,7 @@ async def prepare_decision_contract(
     spec: EvaluationSpec | None = None,
     taxonomy: str = "",
     objective: str = "",
-    planning_mode: Literal["shared", "hybrid", "per_trace", "direct"] = DEFAULT_PLANNING_MODE,
+    planning_mode: Literal["shared", "per_trace", "direct"] = DEFAULT_PLANNING_MODE,
     aggregator_backend: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
     specialist_count: int | None = DEFAULT_SPECIALIST_COUNT,
     max_specialists: int = 24,
@@ -261,8 +259,6 @@ async def evaluate_with_decisions(
     aggregator_backend: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
     transport_config: DecisionTransportConfig | None = None,
     transport: DecisionTransport | None = None,
-    adapter_model: str = DEFAULT_DECISIONS_CHAT_MODEL,
-    adapter_model_override: Any = None,
     chat_aggregator_model: str = DEFAULT_DECISIONS_CHAT_MODEL,
     chat_model_override: Any = None,
     raw_case: EvaluationCase | None = None,
@@ -275,7 +271,7 @@ async def evaluate_with_decisions(
     trace_session_id: str | None = None,
     trace_tags: list[str] | None = None,
 ) -> DecisionRunResult:
-    """Apply optional hybrid patch, build Pipeline, execute it, and package outputs."""
+    """Build Pipeline, execute it, and package outputs."""
     with decision_trace(
         name=f"decision-eval:{case.case_id}",
         session_id=trace_session_id,
@@ -292,16 +288,8 @@ async def evaluate_with_decisions(
             "contract_hash": contract.contract_hash,
         },
     ) as trace_handle:
-        effective_contract = contract
-        patch: TraceInstructionPatch | None = None
-        if contract.planning_mode == "hybrid":
-            adapter = TraceInstructionAdapter(
-                model=adapter_model, model_override=adapter_model_override
-            )
-            effective_contract, patch = await adapter.adapt_for_trace(contract, case)
-
         pipeline = build_decision_pipeline(
-            effective_contract,
+            contract,
             case,
             adapted_plan=adapted_plan,
             taxonomy=taxonomy,
@@ -327,8 +315,8 @@ async def evaluate_with_decisions(
         ]
         target_answers: dict[str, dict[str, Any]] = {}
         schema_adaptation: dict[str, Any] = {
-            "omitted_fields": effective_contract.omitted_fields,
-            "adapted_schema": effective_contract.adapted_schema,
+            "omitted_fields": contract.omitted_fields,
+            "adapted_schema": contract.adapted_schema,
         }
         if pipeline.trace and pipeline.trace.node_traces:
             final_meta = pipeline.trace.node_traces[-1].metadata
@@ -352,8 +340,7 @@ async def evaluate_with_decisions(
             schema_adaptation=schema_adaptation,
             cost_summary=cost_summary,
             retrieval_summary=getattr(pipeline.runtime_context, "retrieval_summary", None),
-            contract_hash=effective_contract.contract_hash,
-            instruction_patch=patch,
+            contract_hash=contract.contract_hash,
             trace=pipeline.trace,
             langfuse_trace_id=trace_handle.trace_id,
         )

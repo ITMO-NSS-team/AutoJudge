@@ -740,7 +740,7 @@ async def run_evaluation(
     raw_dir: Path | None = None,
     clean_dir: Path | None = None,
     cohort: CohortName = "all58",
-    planning_mode: Literal["shared", "hybrid", "per_trace", "direct"] = DEFAULT_PLANNING_MODE,
+    planning_mode: Literal["shared", "per_trace", "direct"] = DEFAULT_PLANNING_MODE,
     aggregator: Literal["decisions", "chat"] = DEFAULT_AGGREGATOR_BACKEND,
     specialist_count: int = DEFAULT_SPECIALIST_COUNT,
     retrieval_top_k: int = 0,
@@ -757,7 +757,6 @@ async def run_evaluation(
     dry_run: bool = False,
     transport: DecisionTransport | None = None,
     meta_model_override: Any = None,
-    adapter_model_override: Any = None,
     chat_model_override: Any = None,
 ) -> dict[str, Any]:
     """Run dry-run check or full Who&When evaluation (clean or summarized)."""
@@ -785,7 +784,6 @@ async def run_evaluation(
         char_counts = [len(c.summarized_case.model_dump_json()) for c in run_cases]
         meta_calls_by_mode = {
             "shared": 1,
-            "hybrid": 1 + len(run_cases),
             "per_trace": len(run_cases),
             "direct": 0,
         }
@@ -871,7 +869,7 @@ async def run_evaluation(
     meta_model = str(readiness["chat_model"])
 
     async def _get_contract(representative: EvaluationCase) -> DecisionPoolContract:
-        if planning_mode in {"shared", "hybrid"} and resume and contract_path.exists():
+        if planning_mode == "shared" and resume and contract_path.exists():
             saved = DecisionPoolContract.model_validate_json(
                 contract_path.read_text(encoding="utf-8")
             )
@@ -902,7 +900,7 @@ async def run_evaluation(
                 trace_session_id=session_id,
                 trace_tags=trace_tags,
             )
-        if planning_mode in {"shared", "hybrid"}:
+        if planning_mode == "shared":
             _atomic_write_json(contract_path, created.model_dump(mode="json"))
         return created
 
@@ -956,8 +954,6 @@ async def run_evaluation(
                         taxonomy=WHO_AND_WHEN_SPEC.taxonomy,
                         aggregator_backend=aggregator,
                         transport=active_transport,
-                        adapter_model=meta_model,
-                        adapter_model_override=adapter_model_override,
                         chat_aggregator_model=meta_model,
                         chat_model_override=chat_model_override,
                         raw_case=(
@@ -1005,11 +1001,6 @@ async def run_evaluation(
                         "status": "ok",
                         "is_strict_aligned": item.is_strict_aligned,
                         "langfuse_trace_id": res.langfuse_trace_id,
-                        "instruction_patch": (
-                            res.instruction_patch.model_dump(mode="json")
-                            if res.instruction_patch is not None
-                            else None
-                        ),
                         "verdict": res.verdict,
                         "scores": scores,
                         "cost_summary": res.cost_summary,
@@ -1032,7 +1023,6 @@ async def run_evaluation(
                         "status": "error",
                         "is_strict_aligned": item.is_strict_aligned,
                         "langfuse_trace_id": None,
-                        "instruction_patch": None,
                         "verdict": None,
                         "scores": None,
                         "cost_summary": None,
@@ -1092,9 +1082,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--planning-mode",
-        choices=["shared", "hybrid", "per_trace", "direct"],
+        choices=["shared", "per_trace", "direct"],
         default=DEFAULT_PLANNING_MODE,
-        help="Primary default: shared; secondary experimental: hybrid, per_trace, direct.",
+        help="Primary default: shared; secondary experimental: per_trace, direct.",
     )
     parser.add_argument(
         "--aggregator",

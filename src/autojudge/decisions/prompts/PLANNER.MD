@@ -13,7 +13,7 @@ Design complementary narrow judges:
 - Every specialist must have a unique uppercase name (excluding FINAL_AGGREGATOR) and
   one neutral, independently answerable question.
 - Respect exact_specialist_count when supplied; otherwise return 2 to max_specialists.
-- When planning_mode is "shared" or "hybrid", design domain-agnostic failure checks
+- When planning_mode is "shared", design domain-agnostic failure checks
   reusable across diverse tasks and agent teams under the taxonomy; use the sample
   trace ONLY to understand event format and structure, never hardcoding task-specific
   entities, locations, dates, or topics.
